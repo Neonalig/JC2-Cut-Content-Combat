@@ -29,7 +29,7 @@ constexpr DWORD filterCollector = 0x5EF990, collectorTable = 0xEB4D74;
 constexpr DWORD planeUpdate = 0x797130, planeControllerTable = 0xEC22D0, characterBaseTable = 0xE5602C;
 constexpr DWORD airplaneTable = 0xEBFDDC, helicopterTable = 0xEBF804, actionWrite = 0x986860;
 constexpr DWORD dispatchEvent = 0x4E3790, missionManager = 0x11919FC, unboundAction = 0x12A1EE8;
-constexpr DWORD mountExitSite = 0x82B4A3, mountExitTable = 0xEC7C1C, mountTable = 0xEB4154;
+constexpr DWORD mountExitTable = 0xEC7C1C, mountTable = 0xEB4154;
 constexpr DWORD transferMountGun = 0x763FE0, finishMountExit = 0x6FEBF0;
 constexpr unsigned government = 0, locomotionLayer = 0;
 constexpr DWORD characterTable = 0xEB881C, inventoryTable = 0xEBA66C, weaponTable = 0xEB455C;
@@ -46,6 +46,7 @@ bool militaryKick = false;
 bool aerialCombat = false;
 bool mountedDetach = false;
 BYTE* resumePlaneUpdate{};
+BYTE* resumeMountExit{};
 std::atomic<bool> active{};
 std::atomic<unsigned> generation{};
 std::mutex requestMutex;
@@ -555,6 +556,7 @@ void __cdecl FinishMountedExit(BYTE* action, const BYTE* actorRef, const BYTE* m
 __declspec(naked) void MountedExit()
 {
     __asm {
+        mov eax, dword ptr [ebp - 0B4h]
         mov edx, dword ptr [edx + 54h]
         push edx
         lea edx, [ebp - 0C4h]
@@ -563,7 +565,7 @@ __declspec(naked) void MountedExit()
         push esi
         call FinishMountedExit
         add esp, 10h
-        ret
+        jmp dword ptr [resumeMountExit]
     }
 }
 
@@ -796,7 +798,9 @@ bool MountCompatible()
 {
     constexpr BYTE transferStart[]{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x28, 0x53, 0x56, 0x8B, 0x75, 0x08};
     constexpr BYTE finishStart[]{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1, 0x8B, 0x4D, 0x08};
-    return !std::memcmp(At(transferMountGun), transferStart, sizeof(transferStart)) &&
+    return !std::memcmp(At(combat::mountExitSite + combat::mountExitLoad.size()), mountExitCall,
+            sizeof(mountExitCall)) &&
+        !std::memcmp(At(transferMountGun), transferStart, sizeof(transferStart)) &&
         !std::memcmp(At(finishMountExit), finishStart, sizeof(finishStart)) &&
         !std::memcmp(At(weaponTypeLookup), typeStart, sizeof(typeStart)) &&
         Read<const BYTE*>(At(mountExitTable), 0x54) == At(finishMountExit) &&
@@ -872,10 +876,9 @@ bool SetHooks(bool enable)
         {attackSite, militaryKick ? reinterpret_cast<const void*>(&AttackTail) : nullptr, 0xE8, {0xE8}, 5},
         {planeUpdate, aerialCombat ? reinterpret_cast<const void*>(&PlaneUpdate) : nullptr, 0xE9,
             {planeStart[0], planeStart[1], planeStart[2], planeStart[3], planeStart[4], planeStart[5]}, 6},
-        {mountExitSite, mountedDetach ? reinterpret_cast<const void*>(&MountedExit) : nullptr, 0xE8, {},
-            sizeof(mountExitCall)}
+        {combat::mountExitSite, mountedDetach ? reinterpret_cast<const void*>(&MountedExit) : nullptr, 0xE9,
+            combat::mountExitLoad, combat::mountExitLoad.size()}
     };
-    std::memcpy(patches[5].expected.data(), mountExitCall, sizeof(mountExitCall));
     const DWORD relative = grenadeInput - inputSite - 5;
     std::memcpy(patches[0].expected.data() + 1, &relative, sizeof(relative));
     const DWORD releaseRelative = nativeLaunch - launchSite - 5;
@@ -1000,5 +1003,6 @@ extern "C" __declspec(dllexport) void __cdecl InitializeASI()
     muzzleLaunch = signatureGrenade && (offhandLaunch ||
         GetPrivateProfileIntW(L"General", L"MuzzleLaunch", 0, ini.c_str()) != 0);
     resumePlaneUpdate = At(planeUpdate + sizeof(planeStart));
+    resumeMountExit = At(combat::mountExitSite + combat::mountExitLoad.size() + sizeof(mountExitCall));
     jc2::QueueStartup("CutContentCombat::Install", Start, logPath);
 }
