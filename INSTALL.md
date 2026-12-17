@@ -2,13 +2,15 @@
 
 Install through Vortex and deploy on Steam Just Cause 2 with JC2 Asset Composition 0.7.18 or later and an ASI loader. The weapon options require the Signature Gun DLC.
 
+The installer preselects Offhand Grenade Launch, Detach Machine Gun, Running Kicks and Fighter Pursuit.
+
 Choose **Fine Aim Throws** to use the faster throw only in Fine Aim. Choose **Muzzle Launch Preview** to launch the grenade from the pistol while in Fine Aim. **All Signature Throws** uses the faster throw whenever the pistol is drawn by itself. **Stock Throws** disables the feature.
 
 Choose **Offhand Grenade Launch** or set `OffhandLaunch=1` to use Fire Left for the muzzle launch. Bind Fire Left separately from Fire Right and Throw Explosives. The feature works in Fine Aim with the Signature Gun drawn by itself and fragmentation grenades selected. Fire Right still shoots the pistol, while Throw Explosives uses the stock throw.
 
 Use the game's Throw Explosives binding with fragmentation grenades selected. The grenade keeps the stock fuse and ammunition. The throw options use Rico's stock throw animation. Triggered explosives and dual wield use their stock controls.
 
-For manual installation, place `JC2CutContentCombat.asi` and `JC2CutContentCombat.ini` next to `JustCause2.exe`. Use `MuzzleLaunch=1` to enable the muzzle preview, `SignatureGrenadeThrow=0` to disable the feature, or `RequireFineAim=0` to also use the equipped mode from the hip. Restart the game after changing settings.
+For manual installation, place `JC2CutContentCombat.asi` and `JC2CutContentCombat.ini` next to `JustCause2.exe`. Set `OffhandLaunch=0` before switching to a different throw mode. Use `MuzzleLaunch=1` to enable the muzzle preview, `SignatureGrenadeThrow=0` to disable the feature, or `RequireFineAim=0` to also use the equipped mode from the hip. Restart the game after changing settings.
 
 Choose **Military Kick Preview** or set `MilitaryKick=1` to let hostile military NPCs try the original close combat kick. The attack needs a clear path and an active kick animation to deal damage.
 

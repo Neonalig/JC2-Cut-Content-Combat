@@ -5,30 +5,30 @@
   "pages": {
     "Weapons": [
       ["Signature Grenade", [
-        ["Fine Aim Throws", "Hold the Signature Gun by itself and enter Fine Aim to use the faster throw.", {"SignatureGrenadeThrow":"1", "RequireFineAim":"1", "MuzzleLaunch":"0"}],
-        ["Muzzle Launch Preview", "Launch one fragmentation grenade from the Signature Gun in Fine Aim.", {"SignatureGrenadeThrow":"1", "RequireFineAim":"1", "MuzzleLaunch":"1"}],
+        ["Fine Aim Throws", "Hold the Signature Gun by itself and enter Fine Aim to use the faster throw.", {"SignatureGrenadeThrow":"1", "RequireFineAim":"1", "MuzzleLaunch":"0", "OffhandLaunch":"0"}],
+        ["Muzzle Launch Preview", "Launch one fragmentation grenade from the Signature Gun in Fine Aim.", {"SignatureGrenadeThrow":"1", "RequireFineAim":"1", "MuzzleLaunch":"1", "OffhandLaunch":"0"}],
         ["Offhand Grenade Launch", "Use Fire Left to launch a grenade in Fine Aim with the Signature Gun drawn by itself.", {"SignatureGrenadeThrow":"1", "OffhandLaunch":"1"}],
-        ["All Signature Throws", "Use the faster throw whenever the Signature Gun is the only drawn gun.", {"SignatureGrenadeThrow":"1", "RequireFineAim":"0", "MuzzleLaunch":"0"}],
-        ["Stock Throws", "Keep the stock grenade throw.", {"SignatureGrenadeThrow":"0"}]
-      ], "Uses the equipped fragmentation grenade.", {"preferred":0}],
+        ["All Signature Throws", "Use the faster throw whenever the Signature Gun is the only drawn gun.", {"SignatureGrenadeThrow":"1", "RequireFineAim":"0", "MuzzleLaunch":"0", "OffhandLaunch":"0"}],
+        ["Stock Throws", "Keep the stock grenade throw.", {"SignatureGrenadeThrow":"0", "OffhandLaunch":"0"}]
+      ], "Uses the equipped fragmentation grenade.", {"preferred":2}],
       ["Mounted Machine Gun", [
         ["Fixed Machine Guns", "Keep vehicle machine guns attached.", {"MountedDetach":"0"}],
         ["Detach Machine Gun", "Hold Left Ctrl through a normal turret exit in free roam to take its mounted machine gun.", {"MountedDetach":"1"}]
-      ], "Uses the vehicle gun and the retail carry slot.", {"preferred":0}]
+      ], "Uses the vehicle gun and the retail carry slot.", {"preferred":1}]
     ],
     "Melee": [
       ["Military Melee", [
-        ["Stock Melee", "Keep stock military attacks.", {"MilitaryKick":"0"}],
-        ["Military Kick Preview", "Allow soldiers to try a kick when Rico is directly in range.", {"MilitaryKick":"1"}],
+        ["Stock Melee", "Keep stock military attacks.", {"MilitaryKick":"0", "RunningKick":"0"}],
+        ["Military Kick Preview", "Allow soldiers to try a kick when Rico is directly in range.", {"MilitaryKick":"1", "RunningKick":"0"}],
         ["Running Kicks", "Soldiers can also start the kick while closing in. Dodge before contact to avoid damage.", {"MilitaryKick":"1","RunningKick":"1"}]
-      ], "The preview uses the retail kick animation and applies damage at contact.", {"preferred":0}]
+      ], "The preview uses the retail kick animation and applies damage at contact.", {"preferred":2}]
     ],
     "Aerial Combat": [
       ["Military Fighters", [
-        ["Stock Air Patrols", "Keep stock flight behavior.", {"AerialCombat":"0"}],
-        ["Armed Fighter Passes", "Let nearby hostile military fighters pursue and fire at Rico's aircraft in free roam.", {"AerialCombat":"1"}],
+        ["Stock Air Patrols", "Keep stock flight behavior.", {"AerialCombat":"0", "FighterPursuit":"0"}],
+        ["Armed Fighter Passes", "Let nearby hostile military fighters pursue and fire at Rico's aircraft in free roam.", {"AerialCombat":"1", "FighterPursuit":"0"}],
         ["Fighter Pursuit", "Existing armed fighters can pursue from farther away and lead moving aircraft.", {"AerialCombat":"1","FighterPursuit":"1"}]
-      ], "Uses existing armed military planes and their stock weapon mounts.", {"preferred":0}]
+      ], "Uses existing armed military planes and their stock weapon mounts.", {"preferred":2}]
     ]
   }
 }
