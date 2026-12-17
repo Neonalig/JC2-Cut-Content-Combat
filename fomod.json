@@ -1,7 +1,7 @@
 {
   "requires": { "JC2 Asset Composition": ">=0.7.18" },
   "category": "Combat",
-  "description": "Add a grenade secondary to Rico's Signature Gun. Requires the Signature Gun DLC and JC2 Asset Composition 0.7.18 or later.",
+  "description": "Add a Signature Gun grenade secondary and try the retail military kick animations. Requires JC2 Asset Composition 0.7.18 or later. The pistol options require the Signature Gun DLC.",
   "pages": {
     "Weapons": [
       ["Signature Grenade", [
@@ -10,6 +10,12 @@
         ["All Signature Throws", "Use the faster throw whenever the Signature Gun is the only drawn gun.", {"SignatureGrenadeThrow":"1", "RequireFineAim":"0", "MuzzleLaunch":"0"}],
         ["Stock Throws", "Keep the stock grenade throw.", {"SignatureGrenadeThrow":"0"}]
       ], "Uses the equipped fragmentation grenade.", {"preferred":0}]
+    ],
+    "Melee": [
+      ["Military Melee", [
+        ["Stock Melee", "Keep stock military attacks.", {"MilitaryKick":"0"}],
+        ["Military Kick Preview", "Allow soldiers to try a kick when Rico is directly in range.", {"MilitaryKick":"1"}]
+      ], "The preview uses the retail kick animation and applies damage at contact.", {"preferred":0}]
     ]
   }
 }

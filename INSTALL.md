@@ -1,12 +1,14 @@
 # Cut Content Combat
 
-Install through Vortex and deploy on Steam Just Cause 2 with JC2 Asset Composition 0.7.18 or later, the Signature Gun DLC and an ASI loader.
+Install through Vortex and deploy on Steam Just Cause 2 with JC2 Asset Composition 0.7.18 or later and an ASI loader. The weapon options require the Signature Gun DLC.
 
 Choose **Fine Aim Throws** to use the faster throw only in Fine Aim. Choose **Muzzle Launch Preview** to launch the grenade from the pistol while in Fine Aim. **All Signature Throws** uses the faster throw whenever the pistol is drawn by itself. **Stock Throws** disables the feature.
 
 Use the game's Throw Explosives binding with fragmentation grenades selected. The grenade keeps the stock fuse and ammunition. The throw options use Rico's stock throw animation. Triggered explosives and dual wield use their stock controls.
 
 For manual installation, place `JC2CutContentCombat.asi` and `JC2CutContentCombat.ini` next to `JustCause2.exe`. Use `MuzzleLaunch=1` to enable the muzzle preview, `SignatureGrenadeThrow=0` to disable the feature, or `RequireFineAim=0` to also use the equipped mode from the hip. Restart the game after changing settings.
+
+Choose **Military Kick Preview** or set `MilitaryKick=1` to let hostile military NPCs try the original close combat kick. The attack needs a clear path and an active kick animation to deal damage.
 
 ## Preview checks
 
@@ -22,3 +24,10 @@ For manual installation, place `JC2CutContentCombat.asi` and `JC2CutContentComba
 2. Check that one grenade leaves the muzzle on press and one grenade is consumed. Hold the button and check for a single grenade. Release and press again.
 3. Repeat immediately after drawing the weapon and near a wall. A frame the plugin cannot validate uses the faster hand throw. The log can identify a frame fallback and a muzzle release.
 4. Repeat from the hip, with two drawn pistols, with another weapon and with triggered explosives. Check their regular controls.
+
+## Military kick checks
+
+1. Enable Military Kick Preview and `Logging=1`. Start a fight with a military soldier outside a mission and stand within arm's reach, directly in front of the soldier.
+2. Watch for a kick and a small health loss. Back away during the kick to test that leaving range avoids damage.
+3. Compare facing away, standing behind cover and approaching civilians. Check for stock behavior in those cases.
+4. The log records whether the actor accepted the request, whether the animation state started, and whether a kick hit. Include those lines when reporting the preview result.

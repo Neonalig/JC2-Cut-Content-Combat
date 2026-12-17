@@ -4,4 +4,6 @@ Signature Grenade Throw gives Rico's Signature Gun a faster, flatter grenade thr
 
 Fine Aim Throws uses Rico's retail throw animation. Muzzle Launch Preview releases the grenade on press using the drawn pistol's projectile frame, with the stock explosion and ammunition. The options interpret the early Signature Gun promotion using the installed DLC pistol and stock fragmentation grenade. [Just Cause Wiki](https://justcause.fandom.com/wiki/Cut_game_content_from_Just_Cause_2)
 
+Military Kick Preview lets hostile military actors in the stock Attack routine try a kick at Rico in close quarters. The preview requests a retail animation state, then checks range, facing and obstruction before applying damage. The retail event track supplies a swish at 0.25 seconds. The mod supplies the hit at that point.
+
 See [INSTALL.md](INSTALL.md) for the Vortex options and test steps.
