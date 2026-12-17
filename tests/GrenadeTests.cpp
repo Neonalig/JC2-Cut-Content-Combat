@@ -49,6 +49,6 @@ int main()
         !suppressed.Pending(&owner, 3, 4) || suppressed.Pending(&owner, 3, 0) ||
         suppressed.Pending(&other, 3, 3) || suppressed.Pending(&owner, 4, 3))
         return 12;
-    if (combat::NeutralThrow(0xA2BCDEF0u) != 0xA0BCD000u)
+    if (combat::NeutralAction(0xA2BCDEF0u) != 0xA0BCD000u)
         return 13;
 }

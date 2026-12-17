@@ -1,4 +1,5 @@
 #include <Windows.h>
+#include "Aerial.h"
 #include "Grenade.h"
 #include "Kick.h"
 #include "JC2Gameplay.h"
@@ -24,6 +25,9 @@ constexpr DWORD kickAction = 0x11964EC, kickState = 0x1196B14, runningKickState 
 constexpr DWORD damageCharacter = 0x681480, factionRelations = 0x1191064, isHostile = 0x71F6D0;
 constexpr DWORD physicsWorld = 0x118FFF4, rayCast = 0x9A9A50, initCollector = 0x9ACCA0;
 constexpr DWORD filterCollector = 0x5EF990, collectorTable = 0xEB4D74;
+constexpr DWORD planeUpdate = 0x797130, planeControllerTable = 0xEC22D0, characterBaseTable = 0xE5602C;
+constexpr DWORD airplaneTable = 0xEBFDDC, helicopterTable = 0xEBF804, actionWrite = 0x986860;
+constexpr DWORD dispatchEvent = 0x4E3790, missionManager = 0x11919FC, unboundAction = 0x12A1EE8;
 constexpr unsigned government = 0, locomotionLayer = 0;
 constexpr DWORD characterTable = 0xEB881C, inventoryTable = 0xEBA66C, weaponTable = 0xEB455C;
 constexpr DWORD weaponTypeLookup = 0x4FFEA0, weaponRegistry = 0x11917F4, playerManager = 0x118FB24;
@@ -34,6 +38,8 @@ bool requireFineAim = true;
 bool muzzleLaunch = false;
 bool signatureGrenade = true;
 bool militaryKick = false;
+bool aerialCombat = false;
+BYTE* resumePlaneUpdate{};
 std::atomic<bool> active{};
 std::atomic<unsigned> generation{};
 std::mutex requestMutex;
@@ -50,6 +56,7 @@ struct KickAttempt {
 };
 std::mutex kickMutex;
 KickAttempt kick;
+std::atomic<DWORD> lastBurst{};
 
 BYTE* At(DWORD address) { return game + (address - preferredBase); }
 
@@ -94,15 +101,24 @@ const BYTE* AttackingCharacter(const BYTE* action)
     return actor;
 }
 
-bool HostileOnFoot(const BYTE* actor, const BYTE* victim)
+bool GovernmentEnemy(const BYTE* victim)
 {
-    using Vehicle = const void*(__thiscall*)(const BYTE*);
-    using Check = bool(__thiscall*)(const BYTE*);
     using Relation = bool(__thiscall*)(const void*, unsigned, unsigned);
     const auto* relations = Read<const BYTE*>(At(factionRelations), 0);
-    const auto checkVehicle = reinterpret_cast<Vehicle>(At(actorVehicle));
-    return relations && reinterpret_cast<Relation>(At(isHostile))(relations, government, Read<unsigned>(victim, 0x480)) &&
-        !checkVehicle(actor) && !checkVehicle(victim) && !reinterpret_cast<Check>(At(aimBlocked))(victim);
+    return relations && reinterpret_cast<Relation>(At(isHostile))(relations, government, Read<unsigned>(victim, 0x480));
+}
+
+const BYTE* VehicleOf(const BYTE* actor)
+{
+    using Vehicle = const BYTE*(__thiscall*)(const BYTE*);
+    return reinterpret_cast<Vehicle>(At(actorVehicle))(actor);
+}
+
+bool HostileOnFoot(const BYTE* actor, const BYTE* victim)
+{
+    using Check = bool(__thiscall*)(const BYTE*);
+    return GovernmentEnemy(victim) && !VehicleOf(actor) && !VehicleOf(victim) &&
+        !reinterpret_cast<Check>(At(aimBlocked))(victim);
 }
 
 combat::Velocity KickOffset(const BYTE* actor, const BYTE* victim)
@@ -118,21 +134,13 @@ bool KickReach(const BYTE* actor, const BYTE* victim)
     return combat::CanReach(KickOffset(actor, victim), {-backward.x, -backward.y, -backward.z});
 }
 
-bool KickPathClear(const BYTE* actor, const BYTE* victim)
+bool RayClear(combat::Velocity origin, combat::Velocity direction, float distance)
 {
     auto* world = Read<BYTE*>(At(physicsWorld), 0);
     if (!world)
         return false;
-    const auto offset = KickOffset(actor, victim);
-    const float distance = std::sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
-    if (!(distance > 0.5f && distance < 1.8f))
-        return false;
-    const combat::Velocity direction{offset.x / distance, offset.y / distance, offset.z / distance};
-    const auto source = Read<combat::Velocity>(actor, 0x18C);
     struct Ray { combat::Velocity origin, direction; };
-    // Keep the short ray between the two body capsules.
-    const Ray ray{{source.x + direction.x * 0.25f, source.y + 0.85f + direction.y * 0.25f,
-        source.z + direction.z * 0.25f}, direction};
+    const Ray ray{origin, direction};
     struct Hit {
         const void* object{};
         combat::Velocity normal{};
@@ -150,7 +158,20 @@ bool KickPathClear(const BYTE* actor, const BYTE* victim)
     const auto* table = At(collectorTable);
     std::memcpy(collector, &table, sizeof(table));
     reinterpret_cast<Filter>(At(filterCollector))(collector, 1);
-    return !reinterpret_cast<Cast>(At(rayCast))(world, &ray, 0.0f, distance - 0.5f, &hit, collector, 0, 0, 0);
+    return !reinterpret_cast<Cast>(At(rayCast))(world, &ray, 0.0f, distance, &hit, collector, 0, 0, 0);
+}
+
+bool KickPathClear(const BYTE* actor, const BYTE* victim)
+{
+    const auto offset = KickOffset(actor, victim);
+    const float distance = std::sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
+    if (!(distance > 0.5f && distance < 1.8f))
+        return false;
+    const combat::Velocity direction{offset.x / distance, offset.y / distance, offset.z / distance};
+    const auto source = Read<combat::Velocity>(actor, 0x18C);
+    // Keep the short ray between the two body capsules.
+    return RayClear({source.x + direction.x * 0.25f, source.y + 0.85f + direction.y * 0.25f,
+        source.z + direction.z * 0.25f}, direction, distance - 0.5f);
 }
 
 bool KickAnimation(const BYTE* actor)
@@ -257,6 +278,175 @@ void __fastcall AttackTail(const BYTE* action, void*)
         UpdateKick(action);
 }
 
+struct AxisSnapshot {
+    BYTE* state{};
+    std::array<BYTE, 8> saved{};
+
+    void Apply(float magnitude) const
+    {
+        using SetAction = void(__thiscall*)(BYTE*, float);
+        if (magnitude > 0)
+            reinterpret_cast<SetAction>(At(actionWrite))(state, magnitude);
+        else
+        {
+            const auto neutral = combat::NeutralAction(Read<DWORD>(state, 0));
+            std::memcpy(state, &neutral, sizeof(neutral));
+        }
+    }
+
+    void Restore() const { std::memcpy(state, saved.data(), saved.size()); }
+};
+
+using PlaneAxes = std::array<AxisSnapshot, 6>;
+
+bool CapturePlaneAxes(BYTE* input, PlaneAxes& axes)
+{
+    using ReadAction = BYTE*(__thiscall*)(BYTE*, unsigned);
+    for (unsigned index = 0; index < axes.size(); ++index)
+    {
+        const auto state = reinterpret_cast<ReadAction>(At(actionRead))(input, 58 + index);
+        if (!state || state == At(unboundAction) || std::any_of(axes.begin(), axes.begin() + index,
+            [state](const AxisSnapshot& axis) { return axis.state == state; }))
+            return false;
+        axes[index].state = state;
+        std::memcpy(axes[index].saved.data(), state, axes[index].saved.size());
+    }
+    return true;
+}
+
+const BYTE* ActivePlayerActor()
+{
+    const auto* manager = Read<const BYTE*>(At(playerManager), 0);
+    const auto* player = manager ? Read<const BYTE*>(manager, 0x3570) : nullptr;
+    return player ? Read<const BYTE*>(player, 0x48) : nullptr;
+}
+
+bool HasMountedGun(const BYTE* controller)
+{
+    const auto* primary = Read<const BYTE*>(controller, 0x10);
+    return primary && (*primary & 0x3Fu);
+}
+
+void FireAtAircraft(BYTE* controller, combat::Velocity origin, combat::Velocity target)
+{
+    const combat::Velocity delta{target.x - origin.x, target.y - origin.y, target.z - origin.z};
+    const float distance = std::sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
+    const combat::Velocity direction{delta.x / distance, delta.y / distance, delta.z / distance};
+    const auto now = GetTickCount();
+    auto last = lastBurst.load();
+    if ((last && now - last < 200) ||
+        !RayClear({origin.x + direction.x * 8, origin.y + direction.y * 8, origin.z + direction.z * 8},
+            direction, distance - 18) ||
+        !lastBurst.compare_exchange_strong(last, now))
+        return;
+    struct FireEvent { combat::Velocity target; float channel; };
+    const FireEvent event{target, static_cast<float>(Read<int>(controller, 0xC))};
+    using Dispatch = void(__thiscall*)(BYTE*, const FireEvent*);
+    reinterpret_cast<Dispatch>(At(dispatchEvent))(controller + 0x10, &event);
+    jc2::logging::Write(logPath, "A military fighter fired its primary mount during an attack pass.");
+}
+
+combat::FighterPass PlanAirCombat(BYTE* controller, const BYTE* characterRef, BYTE* input, PlaneAxes& axes)
+{
+    __try
+    {
+        if (!active.load() || !controller || !characterRef || !input ||
+            Read<const BYTE*>(controller, 0) != At(planeControllerTable) || !HasMountedGun(controller))
+            return {};
+        const auto* base = Read<const BYTE*>(characterRef, 0);
+        if (!base || Read<const BYTE*>(base, 0) != At(characterBaseTable))
+            return {};
+        const auto* pilot = base - 0xF0;
+        if (Read<const BYTE*>(pilot, 0) != At(characterTable) || pilot[0x728] ||
+            Read<unsigned>(pilot, 0x480) != government || !(Read<float>(pilot, 0xE8) > 0))
+            return {};
+        const auto* missions = Read<const BYTE*>(At(missionManager), 0);
+        if (!missions || Read<const BYTE*>(missions, 0xD8) || !jc2::ReadGameplayState(game).Active())
+            return {};
+        const auto* target = ActivePlayerActor();
+        const auto* player = LocalPlayer(target);
+        if (!player || !GovernmentEnemy(target))
+            return {};
+        const auto* binding = Read<const BYTE*>(player, 0x188);
+        if (!binding || Read<const BYTE*>(binding, 4) == input)
+            return {};
+        const auto* aircraft = VehicleOf(pilot);
+        const auto* targetVehicle = VehicleOf(target);
+        if (!aircraft || !targetVehicle || aircraft == targetVehicle || Read<const BYTE*>(aircraft, 0) != At(airplaneTable))
+            return {};
+        const auto* victimTable = Read<const BYTE*>(targetVehicle, 0);
+        if (victimTable != At(airplaneTable) && victimTable != At(helicopterTable))
+            return {};
+        const auto frame = Read<combat::MuzzleFrame>(aircraft, 0x2E8);
+        const auto destination = Read<combat::Velocity>(target, 0x18C);
+        if (!frame.Near(Read<combat::Velocity>(pilot, 0x18C), 20.0f))
+            return {};
+        const auto pass = combat::PlanFighterPass(frame, destination);
+        if (!pass.active)
+            return {};
+        const combat::Velocity origin{frame.position[0], frame.position[1], frame.position[2]};
+        const combat::Velocity ahead{origin.x - frame.forward[0] * 50, origin.y,
+            origin.z - frame.forward[2] * 50};
+        constexpr combat::Velocity down{0, -1, 0};
+        if (!RayClear(origin, down, 45.0f) || !RayClear(ahead, down, 45.0f) ||
+            !RayClear(destination, down, 30.0f) || !CapturePlaneAxes(input, axes))
+            return {};
+        if (pass.fire && active.load())
+            FireAtAircraft(controller, origin, destination);
+        return pass;
+    }
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION || GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
+        EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
+        return {};
+    }
+}
+
+__declspec(naked) void StockPlaneUpdate()
+{
+    __asm {
+        push ebp
+        mov ebp, esp
+        sub esp, 14h
+        jmp dword ptr [resumePlaneUpdate]
+    }
+}
+
+void CallPlaneUpdate(BYTE* controller, const BYTE* characterRef, BYTE* input, const PlaneAxes& axes,
+    combat::FighterPass pass)
+{
+    using Update = void(__thiscall*)(BYTE*, const BYTE*, BYTE*);
+    const auto stock = reinterpret_cast<Update>(&StockPlaneUpdate);
+    if (!pass.active || !active.load())
+    {
+        stock(controller, characterRef, input);
+        return;
+    }
+    __try
+    {
+        axes[0].Apply(pass.pitch);
+        axes[1].Apply(-pass.pitch);
+        axes[2].Apply(-pass.turn);
+        axes[3].Apply(pass.turn);
+        axes[4].Apply(-pass.roll);
+        axes[5].Apply(pass.roll);
+        stock(controller, characterRef, input);
+    }
+    __finally
+    {
+        for (const auto& axis : axes)
+            axis.Restore();
+    }
+}
+
+void __fastcall PlaneUpdate(BYTE* controller, void*, const BYTE* characterRef, BYTE* input)
+{
+    const jc2::HandlerScope handler("CutContentCombat::PlaneUpdate");
+    PlaneAxes axes{};
+    const auto pass = PlanAirCombat(controller, characterRef, input, axes);
+    CallPlaneUpdate(controller, characterRef, input, axes, pass);
+}
+
 const BYTE* SingleWeapon(const BYTE* owner, bool checkExplosive)
 {
     const auto* inventory = Read<const BYTE*>(owner, 0x484);
@@ -341,7 +531,7 @@ BYTE* ObserveInput(const BYTE* owner, BYTE* input)
             return nullptr;
         using ReadAction = BYTE*(__thiscall*)(BYTE*, unsigned);
         auto* action = reinterpret_cast<ReadAction>(At(actionRead))(input, throwGrenade);
-        if (!action || action == At(0x12A1EE8))
+        if (!action || action == At(unboundAction))
             return nullptr;
         const auto phase = action[3] & 7u;
         if (suppressed.Pending(input, observedGeneration, phase))
@@ -384,7 +574,7 @@ void NativeInput(BYTE* controller, const BYTE* owner, BYTE* input, BYTE* suppres
         return;
     }
     const auto saved = Read<DWORD>(suppress, 0);
-    const auto neutral = combat::NeutralThrow(saved);
+    const auto neutral = combat::NeutralAction(saved);
     std::memcpy(suppress, &neutral, sizeof(neutral));
     __try
     {
@@ -477,34 +667,54 @@ constexpr BYTE launchContext[]{0x8D, 0x85, 0x44, 0xFF, 0xFF, 0xFF, 0x50};
 constexpr BYTE throwCheckStart[]{0x53, 0x56, 0x8B, 0xD9, 0x33, 0xF6};
 constexpr BYTE aimCheckStart[]{0x56, 0x8B, 0xF1, 0x8D, 0x8E, 0xF0, 0x00, 0x00, 0x00};
 constexpr BYTE attackEnd[]{0xB8, 0x04, 0x00, 0x00, 0x00, 0x5E, 0x8B, 0xE5, 0x5D, 0xC2, 0x0C, 0x00};
+constexpr BYTE planeStart[]{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x14};
+
+bool TerrainCompatible()
+{
+    constexpr BYTE castStart[]{0x53, 0x8B, 0xDC, 0x83, 0xEC, 0x08, 0x83, 0xE4, 0xF0};
+    constexpr BYTE initStart[]{0x55, 0x8B, 0xEC, 0xF3, 0x0F, 0x10, 0x05};
+    constexpr BYTE filterStart[]{0x55, 0x8B, 0xEC, 0x80, 0x7D, 0x08, 0x00};
+    return !std::memcmp(At(rayCast), castStart, sizeof(castStart)) &&
+        !std::memcmp(At(initCollector), initStart, sizeof(initStart)) &&
+        !std::memcmp(At(filterCollector), filterStart, sizeof(filterStart));
+}
+
+bool FactionCompatible()
+{
+    constexpr BYTE vehicleStart[]{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x1C, 0x53, 0x56, 0x57};
+    constexpr BYTE hostileStart[]{0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0x85, 0xC0, 0x7C, 0x29};
+    return !std::memcmp(At(actorVehicle), vehicleStart, sizeof(vehicleStart)) &&
+        !std::memcmp(At(isHostile), hostileStart, sizeof(hostileStart)) &&
+        Read<DWORD>(At(0xEBD538), 0) == 0x6CA31249;
+}
+
+bool AerialCompatible()
+{
+    constexpr BYTE axisStart[]{0x55, 0x8B, 0xEC, 0x81, 0x21, 0xFF, 0x0F, 0x00, 0xFF};
+    constexpr BYTE eventStart[]{0x55, 0x8B, 0xEC, 0x57, 0x8B, 0x39, 0x85, 0xFF};
+    constexpr BYTE controllerCall[]{0xE8, 0x07, 0xB5, 0x04, 0x00};
+    return !std::memcmp(At(planeUpdate + 0x14), controllerCall, sizeof(controllerCall)) &&
+        !std::memcmp(At(actionWrite), axisStart, sizeof(axisStart)) &&
+        !std::memcmp(At(dispatchEvent), eventStart, sizeof(eventStart)) &&
+        Read<const BYTE*>(At(planeControllerTable), 0x18) == At(planeUpdate);
+}
 
 bool KickCompatible()
 {
     constexpr BYTE targetStart[]{0x55, 0x8B, 0xEC, 0x56, 0x8B, 0x75, 0x08, 0x57, 0x8B, 0x3E};
     constexpr BYTE resolveStart[]{0x53, 0x56, 0x57, 0x8B, 0xF9, 0x8B, 0x77, 0x04};
-    constexpr BYTE vehicleStart[]{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x1C, 0x53, 0x56, 0x57};
     constexpr BYTE meleeStart[]{0x53, 0x56, 0x8B, 0xD9, 0x33, 0xF6, 0x39, 0xB3, 0x6C, 0x04};
     constexpr BYTE requestStart[]{0x55, 0x8B, 0xEC, 0x51, 0x56, 0x57, 0x8B, 0x7D, 0x0C};
     constexpr BYTE stateStart[]{0x55, 0x8B, 0xEC, 0x56, 0x57, 0x8B, 0x7D, 0x08};
     constexpr BYTE damageStart[]{0x55, 0x8B, 0xEC, 0x56, 0x8B, 0xF1, 0x80, 0x7E, 0x40, 0x00};
-    constexpr BYTE hostileStart[]{0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0x85, 0xC0, 0x7C, 0x29};
-    constexpr BYTE castStart[]{0x53, 0x8B, 0xDC, 0x83, 0xEC, 0x08, 0x83, 0xE4, 0xF0};
-    constexpr BYTE initStart[]{0x55, 0x8B, 0xEC, 0xF3, 0x0F, 0x10, 0x05};
-    constexpr BYTE filterStart[]{0x55, 0x8B, 0xEC, 0x80, 0x7D, 0x08, 0x00};
     return !std::memcmp(At(attackSite + 5), attackEnd, sizeof(attackEnd)) &&
         !std::memcmp(At(targetRecord), targetStart, sizeof(targetStart)) &&
         !std::memcmp(At(resolveTarget), resolveStart, sizeof(resolveStart)) &&
-        !std::memcmp(At(actorVehicle), vehicleStart, sizeof(vehicleStart)) &&
         !std::memcmp(At(canMelee), meleeStart, sizeof(meleeStart)) &&
         !std::memcmp(At(requestAction), requestStart, sizeof(requestStart)) &&
         !std::memcmp(At(readState), stateStart, sizeof(stateStart)) &&
         !std::memcmp(At(damageCharacter), damageStart, sizeof(damageStart)) &&
-        !std::memcmp(At(isHostile), hostileStart, sizeof(hostileStart)) &&
-        !std::memcmp(At(rayCast), castStart, sizeof(castStart)) &&
-        !std::memcmp(At(initCollector), initStart, sizeof(initStart)) &&
-        !std::memcmp(At(filterCollector), filterStart, sizeof(filterStart)) &&
-        !std::memcmp(At(aimBlocked), aimCheckStart, sizeof(aimCheckStart)) &&
-        Read<DWORD>(At(0xEBD538), 0) == 0x6CA31249;
+        !std::memcmp(At(aimBlocked), aimCheckStart, sizeof(aimCheckStart));
 }
 
 bool SetHooks(bool enable)
@@ -514,7 +724,9 @@ bool SetHooks(bool enable)
         {velocitySite, signatureGrenade ? reinterpret_cast<const void*>(&VelocityStore) : nullptr, 0xE8,
             {0xF3, 0x0F, 0x11, 0x4D, 0xE4}, 5},
         {launchSite, muzzleLaunch ? reinterpret_cast<const void*>(&PositionGrenade) : nullptr, 0xE8, {0xE8}, 5},
-        {attackSite, militaryKick ? reinterpret_cast<const void*>(&AttackTail) : nullptr, 0xE8, {0xE8}, 5}
+        {attackSite, militaryKick ? reinterpret_cast<const void*>(&AttackTail) : nullptr, 0xE8, {0xE8}, 5},
+        {planeUpdate, aerialCombat ? reinterpret_cast<const void*>(&PlaneUpdate) : nullptr, 0xE9,
+            {planeStart[0], planeStart[1], planeStart[2], planeStart[3], planeStart[4], planeStart[5]}, 6}
     };
     const DWORD relative = grenadeInput - inputSite - 5;
     std::memcpy(patches[0].expected.data() + 1, &relative, sizeof(relative));
@@ -528,7 +740,8 @@ bool SetHooks(bool enable)
 
 bool Install()
 {
-    if (active.load() || (militaryKick && !KickCompatible()))
+    if (active.load() || ((militaryKick || aerialCombat) && (!TerrainCompatible() || !FactionCompatible())) ||
+        (militaryKick && !KickCompatible()) || (aerialCombat && !AerialCompatible()))
         return false;
     if (muzzleLaunch && (std::memcmp(At(prepareGrenade), prepareStart, sizeof(prepareStart)) ||
         std::memcmp(At(releaseGrenade), releaseStart, sizeof(releaseStart)) ||
@@ -561,6 +774,7 @@ bool Suspend()
         const std::lock_guard guard(kickMutex);
         kick = {};
     }
+    lastBurst.store(0);
     return wasActive && SetHooks(false);
 }
 
@@ -578,6 +792,8 @@ bool Start()
                 "Installed Signature Grenade Throw.");
         if (militaryKick)
             jc2::logging::Write(logPath, "Installed Military Kick Preview.");
+        if (aerialCombat)
+            jc2::logging::Write(logPath, "Installed Armed Fighter Passes.");
         return true;
     }
     Suspend();
@@ -608,8 +824,9 @@ extern "C" __declspec(dllexport) void __cdecl InitializeASI()
     const auto ini = folder / L"JC2CutContentCombat.ini";
     signatureGrenade = GetPrivateProfileIntW(L"General", L"SignatureGrenadeThrow", 1, ini.c_str()) != 0;
     militaryKick = GetPrivateProfileIntW(L"General", L"MilitaryKick", 0, ini.c_str()) != 0;
+    aerialCombat = GetPrivateProfileIntW(L"General", L"AerialCombat", 0, ini.c_str()) != 0;
     const bool enabled = GetPrivateProfileIntW(L"General", L"Enabled", 1, ini.c_str()) &&
-        (signatureGrenade || militaryKick);
+        (signatureGrenade || militaryKick || aerialCombat);
     if (jc2::logging::Enabled(ini.c_str(), L"General"))
     {
         wcscpy_s(logPath, (folder / L"JC2CutContentCombat.log").c_str());
@@ -625,5 +842,6 @@ extern "C" __declspec(dllexport) void __cdecl InitializeASI()
     }
     requireFineAim = GetPrivateProfileIntW(L"General", L"RequireFineAim", 1, ini.c_str()) != 0;
     muzzleLaunch = signatureGrenade && GetPrivateProfileIntW(L"General", L"MuzzleLaunch", 0, ini.c_str()) != 0;
+    resumePlaneUpdate = At(planeUpdate + sizeof(planeStart));
     jc2::QueueStartup("CutContentCombat::Install", Start, logPath);
 }

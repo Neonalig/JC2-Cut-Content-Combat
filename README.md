@@ -6,4 +6,6 @@ Fine Aim Throws uses Rico's retail throw animation. Muzzle Launch Preview releas
 
 Military Kick Preview lets hostile military actors in the stock Attack routine try a kick at Rico in close quarters. The preview requests a retail animation state, then checks range, facing and obstruction before applying damage. The retail event track supplies a swish at 0.25 seconds. The mod supplies the hit at that point.
 
+Armed Fighter Passes is a preview for hostile military pilots already flying armed planes. They can pursue Rico's plane or helicopter in free roam and fire their primary mount on a clear, aligned pass. The preview adds pursuit steering to the retail flight controller and uses the plane's existing weapons.
+
 See [INSTALL.md](INSTALL.md) for the Vortex options and test steps.

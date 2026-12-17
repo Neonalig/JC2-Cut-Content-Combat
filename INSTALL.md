@@ -10,6 +10,8 @@ For manual installation, place `JC2CutContentCombat.asi` and `JC2CutContentComba
 
 Choose **Military Kick Preview** or set `MilitaryKick=1` to let hostile military NPCs try the original close combat kick. The attack needs a clear path and an active kick animation to deal damage.
 
+Choose **Armed Fighter Passes** or set `AerialCombat=1` to try military fighter pursuit in free roam. A pass requires an existing armed, hostile fighter and Rico in a different airborne plane or helicopter, with room above the terrain.
+
 ## Preview checks
 
 1. Equip Rico's Signature Gun by itself and select fragmentation grenades.
@@ -31,3 +33,10 @@ Choose **Military Kick Preview** or set `MilitaryKick=1` to let hostile military
 2. Watch for a kick and a small health loss. Back away during the kick to test that leaving range avoids damage.
 3. Compare facing away, standing behind cover and approaching civilians. Check for stock behavior in those cases.
 4. The log records whether the actor accepted the request, whether the animation state started, and whether a kick hit. Include those lines when reporting the preview result.
+
+## Armed fighter checks
+
+1. Enable Armed Fighter Passes and `Logging=1`. In free roam, build military heat near a military airfield and take off in a plane or helicopter.
+2. Find an occupied hostile fighter already airborne. Fly above open terrain and bring the fighter within roughly 400 metres.
+3. Look for the fighter to turn toward Rico and fire on a clear pass. Try flying low or ending the pursuit to check that the fighter returns to its regular flight behavior.
+4. Check `JC2CutContentCombat.log` for installation and the primary weapon dispatch. Include the location, aircraft and log when reporting the result.
