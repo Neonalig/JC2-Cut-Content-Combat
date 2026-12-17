@@ -10,12 +10,21 @@ struct FighterPass {
     bool active{}, fire{};
 };
 
-inline FighterPass PlanFighterPass(const MuzzleFrame& aircraft, Velocity target)
+inline Velocity LeadAircraft(Velocity target, Velocity velocity, float distance)
+{
+    const float speed = std::hypot(velocity.x, velocity.y, velocity.z);
+    if (!(speed > 0 && speed < 250 && distance >= 75 && distance < 850))
+        return target;
+    const float lead = std::min({distance / 500.0f, 0.85f, 85.0f / speed});
+    return {target.x + lead * velocity.x, target.y + lead * velocity.y, target.z + lead * velocity.z};
+}
+
+inline FighterPass PlanFighterPass(const MuzzleFrame& aircraft, Velocity target, bool pursuit = false)
 {
     const Velocity delta{target.x - aircraft.position[0], target.y - aircraft.position[1],
         target.z - aircraft.position[2]};
     const float distance = std::sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
-    if (!(distance >= 20.0f && distance < 420.0f))
+    if (!(distance >= 20.0f && distance < (pursuit ? 950.0f : 420.0f)))
         return {};
     const float side = (delta.x * aircraft.right[0] + delta.z * aircraft.right[2]) / distance;
     const float ahead = -(delta.x * aircraft.forward[0] + delta.z * aircraft.forward[2]) / distance;

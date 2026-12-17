@@ -24,4 +24,9 @@ int main()
     if (!pursuit.active || pursuit.fire || combat::PlanFighterPass(level, {0, 130, -420}).active ||
         combat::PlanFighterPass(level, {0, std::numeric_limits<float>::quiet_NaN(), -90}).active)
         return 4;
+    const auto lead = combat::LeadAircraft({0,130,-150}, {50,0,0}, 150);
+    if (std::abs(lead.x - 15) > 0.01f || !combat::PlanFighterPass(level, {0,130,-700}, true).active ||
+        combat::PlanFighterPass(level, {0,130,-700}, true).fire ||
+        combat::LeadAircraft({0,130,-50}, {50,0,0}, 50).x)
+        return 5;
 }

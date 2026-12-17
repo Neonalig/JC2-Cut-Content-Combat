@@ -19,13 +19,15 @@
     "Melee": [
       ["Military Melee", [
         ["Stock Melee", "Keep stock military attacks.", {"MilitaryKick":"0"}],
-        ["Military Kick Preview", "Allow soldiers to try a kick when Rico is directly in range.", {"MilitaryKick":"1"}]
+        ["Military Kick Preview", "Allow soldiers to try a kick when Rico is directly in range.", {"MilitaryKick":"1"}],
+        ["Running Kicks", "Soldiers can also start the kick while closing in. Dodge before contact to avoid damage.", {"MilitaryKick":"1","RunningKick":"1"}]
       ], "The preview uses the retail kick animation and applies damage at contact.", {"preferred":0}]
     ],
     "Aerial Combat": [
       ["Military Fighters", [
         ["Stock Air Patrols", "Keep stock flight behavior.", {"AerialCombat":"0"}],
-        ["Armed Fighter Passes", "Let nearby hostile military fighters pursue and fire at Rico's aircraft in free roam.", {"AerialCombat":"1"}]
+        ["Armed Fighter Passes", "Let nearby hostile military fighters pursue and fire at Rico's aircraft in free roam.", {"AerialCombat":"1"}],
+        ["Fighter Pursuit", "Existing armed fighters can pursue from farther away and lead moving aircraft.", {"AerialCombat":"1","FighterPursuit":"1"}]
       ], "Uses existing armed military planes and their stock weapon mounts.", {"preferred":0}]
     ]
   }

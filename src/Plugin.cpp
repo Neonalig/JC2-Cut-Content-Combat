@@ -42,7 +42,7 @@ bool requireFineAim = true;
 bool muzzleLaunch = false;
 bool offhandLaunch = false;
 bool signatureGrenade = true;
-bool militaryKick = false;
+bool militaryKick = false, runningKick = false, fighterPursuit = false;
 bool aerialCombat = false;
 bool mountedDetach = false;
 BYTE* resumePlaneUpdate{};
@@ -64,6 +64,7 @@ struct KickAttempt {
 };
 std::mutex kickMutex;
 KickAttempt kick;
+std::array<combat::RunUp, 32> approaches{};
 std::atomic<DWORD> lastBurst{};
 
 BYTE* At(DWORD address) { return game + (address - preferredBase); }
@@ -169,11 +170,11 @@ bool RayClear(combat::Velocity origin, combat::Velocity direction, float distanc
     return !reinterpret_cast<Cast>(At(rayCast))(world, &ray, 0.0f, distance, &hit, collector, 0, 0, 0);
 }
 
-bool KickPathClear(const BYTE* actor, const BYTE* victim)
+bool KickPathClear(const BYTE* actor, const BYTE* victim, float limit = 1.8f)
 {
     const auto offset = KickOffset(actor, victim);
     const float distance = std::sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
-    if (!(distance > 0.5f && distance < 1.8f))
+    if (!(distance > 0.5f && distance < limit))
         return false;
     const combat::Velocity direction{offset.x / distance, offset.y / distance, offset.z / distance};
     const auto source = Read<combat::Velocity>(actor, 0x18C);
@@ -230,6 +231,28 @@ void ApplyKick(const BYTE* actor, const BYTE* victim)
         jc2::logging::Write(logPath, "A military kick hit Rico.");
 }
 
+bool RunningApproach(const BYTE* actor, const BYTE* victim, DWORD now)
+{
+    const auto offset = KickOffset(actor, victim);
+    const auto position = Read<combat::Velocity>(actor, 0x18C);
+    const auto back = Read<combat::Velocity>(actor, 0x17C);
+    const float distance = std::hypot(offset.x, offset.z);
+    if (!(distance > 0.5f && distance < 7.0f && std::abs(offset.y) < 0.65f &&
+        -(back.x * offset.x + back.z * offset.z) > distance * 0.85f))
+        return false;
+    const std::lock_guard guard(kickMutex);
+    auto* track = &approaches.front();
+    for (auto& entry : approaches)
+    {
+        if (entry.actor == actor)
+            return entry.Closing(actor, position, offset, now);
+        if (!entry.actor || now - entry.at > now - track->at)
+            track = &entry;
+    }
+    *track = {actor, position, now};
+    return false;
+}
+
 void UpdateKick(const BYTE* action)
 {
     const auto observedGeneration = generation.load();
@@ -245,19 +268,20 @@ void UpdateKick(const BYTE* action)
         const auto progress = ObserveKick(action, actor, victim, now);
         if (progress == combat::KickProgress::MissingAnimation)
             jc2::logging::Write(logPath, "The military kick request did not enter a kick state.");
-        if (!KickReach(actor, victim))
-            return;
+        const bool inReach = KickReach(actor, victim);
         if (progress == combat::KickProgress::Contact)
         {
-            if (active.load() && observedGeneration == generation.load())
+            if (inReach && active.load() && observedGeneration == generation.load())
                 ApplyKick(actor, victim);
             return;
         }
+        if (!inReach && (!runningKick || !RunningApproach(actor, victim, now)))
+            return;
         using ActorCheck = bool(__thiscall*)(const BYTE*);
         if (!Read<unsigned>(At(kickAction), 0) || !reinterpret_cast<ActorCheck>(At(canMelee))(actor) ||
             !BeginKick(action, actor, victim, now, observedGeneration))
             return;
-        if (!KickPathClear(actor, victim))
+        if (!KickPathClear(actor, victim, inReach ? 1.8f : 3.1f))
         {
             StopKick(actor);
             return;
@@ -389,7 +413,19 @@ combat::FighterPass PlanAirCombat(BYTE* controller, const BYTE* characterRef, BY
         const auto destination = Read<combat::Velocity>(target, 0x18C);
         if (!frame.Near(Read<combat::Velocity>(pilot, 0x18C), 20.0f))
             return {};
-        const auto pass = combat::PlanFighterPass(frame, destination);
+        auto aim = destination;
+        const float range = std::hypot(destination.x - frame.position[0], destination.y - frame.position[1],
+            destination.z - frame.position[2]);
+        if (fighterPursuit && range >= 75 && range < 850)
+        {
+            combat::Velocity velocity{};
+            using ReadVelocity = void(__thiscall*)(const BYTE*, combat::Velocity*);
+            Read<ReadVelocity>(victimTable, 0xC4)(targetVehicle, &velocity);
+            aim = combat::LeadAircraft(destination, velocity, range);
+        }
+        auto pass = combat::PlanFighterPass(frame, aim, fighterPursuit && range < 850);
+        if (range < 75 || range > 185)
+            pass.fire = false;
         if (!pass.active)
             return {};
         const combat::Velocity origin{frame.position[0], frame.position[1], frame.position[2]};
@@ -400,7 +436,7 @@ combat::FighterPass PlanAirCombat(BYTE* controller, const BYTE* characterRef, BY
             !RayClear(destination, down, 30.0f) || !CapturePlaneAxes(input, axes))
             return {};
         if (pass.fire && active.load())
-            FireAtAircraft(controller, origin, destination);
+            FireAtAircraft(controller, origin, aim);
         return pass;
     }
     __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION || GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
@@ -831,7 +867,9 @@ bool AerialCompatible()
     constexpr BYTE axisStart[]{0x55, 0x8B, 0xEC, 0x81, 0x21, 0xFF, 0x0F, 0x00, 0xFF};
     constexpr BYTE eventStart[]{0x55, 0x8B, 0xEC, 0x57, 0x8B, 0x39, 0x85, 0xFF};
     constexpr BYTE controllerCall[]{0xE8, 0x07, 0xB5, 0x04, 0x00};
-    return !std::memcmp(At(planeUpdate + 0x14), controllerCall, sizeof(controllerCall)) &&
+    return (!fighterPursuit || (Read<const BYTE*>(At(airplaneTable), 0xC4) == At(0x725EA0) &&
+        Read<const BYTE*>(At(helicopterTable), 0xC4) == At(0x725EA0))) &&
+        !std::memcmp(At(planeUpdate + 0x14), controllerCall, sizeof(controllerCall)) &&
         !std::memcmp(At(actionWrite), axisStart, sizeof(axisStart)) &&
         !std::memcmp(At(dispatchEvent), eventStart, sizeof(eventStart)) &&
         Read<const BYTE*>(At(planeControllerTable), 0x18) == At(planeUpdate);
@@ -925,6 +963,7 @@ bool Suspend()
     {
         const std::lock_guard guard(kickMutex);
         kick = {};
+        approaches = {};
     }
     lastBurst.store(0);
     return wasActive && SetHooks(false);
@@ -946,9 +985,9 @@ bool Start()
             jc2::logging::Write(logPath, feature);
         }
         if (militaryKick)
-            jc2::logging::Write(logPath, "Installed Military Kick Preview.");
+            jc2::logging::Write(logPath, runningKick ? "Installed running and standing kicks." : "Installed Military Kick Preview.");
         if (aerialCombat)
-            jc2::logging::Write(logPath, "Installed Armed Fighter Passes.");
+            jc2::logging::Write(logPath, fighterPursuit ? "Installed extended fighter pursuit." : "Installed Armed Fighter Passes.");
         if (mountedDetach)
             jc2::logging::Write(logPath, "Installed Mounted Machine Gun Detach.");
         return true;
@@ -980,8 +1019,12 @@ extern "C" __declspec(dllexport) void __cdecl InitializeASI()
     const auto folder = std::filesystem::path(executable).parent_path();
     const auto ini = folder / L"JC2CutContentCombat.ini";
     signatureGrenade = GetPrivateProfileIntW(L"General", L"SignatureGrenadeThrow", 1, ini.c_str()) != 0;
+    runningKick = GetPrivateProfileIntW(L"General", L"RunningKick", 0, ini.c_str()) != 0;
+    fighterPursuit = GetPrivateProfileIntW(L"General", L"FighterPursuit", 0, ini.c_str()) != 0;
     militaryKick = GetPrivateProfileIntW(L"General", L"MilitaryKick", 0, ini.c_str()) != 0;
     aerialCombat = GetPrivateProfileIntW(L"General", L"AerialCombat", 0, ini.c_str()) != 0;
+    militaryKick |= runningKick;
+    aerialCombat |= fighterPursuit;
     mountedDetach = GetPrivateProfileIntW(L"General", L"MountedDetach", 0, ini.c_str()) != 0;
     const bool enabled = GetPrivateProfileIntW(L"General", L"Enabled", 1, ini.c_str()) &&
         (signatureGrenade || militaryKick || aerialCombat || mountedDetach);

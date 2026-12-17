@@ -35,4 +35,11 @@ int main()
         combat::CanReach({0, 0, 0}, forward) ||
         combat::CanReach({std::numeric_limits<float>::quiet_NaN(), 0, 0}, forward))
         return 5;
+    combat::RunUp run;
+    if (run.Closing(&run, {0,0,0}, {3,0,0}, 100) ||
+        !run.Closing(&run, {0.5f,0,0}, {2.5f,0,0}, 200) ||
+        run.Closing(&run, {0,0,0}, {2.5f,0,0}, 300) ||
+        run.Closing(&run, {2,0,0}, {2.5f,0,0}, 400) ||
+        run.Closing(&run, {3,0,0}, {2.5f,0,0}, 900))
+        return 6;
 }

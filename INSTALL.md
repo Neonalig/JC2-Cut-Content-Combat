@@ -58,3 +58,9 @@ Choose **Detach Machine Gun** or set `MountedDetach=1` to take a vehicle turret 
 2. Exit the turret normally while holding Left Ctrl. Keep the key held through the entire exit. Check whether Rico can fire the carried gun and the vehicle turret loses the weapon.
 3. Try dropping the weapon and switching back to the other equipped weapons. With another vehicle, leave the turret without holding Left Ctrl and confirm the turret still fires.
 4. Check `JC2CutContentCombat.log` for the transfer result. Include any hand alignment, firing or re-entry issues with the vehicle name when reporting the preview.
+
+## Running Kicks and Fighter Pursuit
+
+Running Kicks (RunningKick=1) includes standing kicks. Let a hostile soldier run straight at Rico. Check for the running kick and dodge sideways before contact. The retail action selects the animation. Both kicks require close range at impact.
+
+Fighter Pursuit (FighterPursuit=1) includes attack passes. Fly across an airborne hostile fighter's path in free roam. Check for pursuit up to 850 m, lead on crossing targets, close-range breakaway and no firing beyond 185 m. This option uses existing fighters.

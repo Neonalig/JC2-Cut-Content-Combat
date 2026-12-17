@@ -13,3 +13,9 @@ Armed Fighter Passes is a preview for hostile military pilots already flying arm
 Detach Machine Gun is a preview for vehicle turret machine guns. Hold Left Ctrl until Rico finishes the normal turret exit in free roam. The game uses the actual turret weapon and the carry slot used by the retail detachable minigun. [Mounted Gun](https://justcause.fandom.com/wiki/Mounted_Gun)
 
 See [INSTALL.md](INSTALL.md) for the Vortex options and test steps.
+
+## Running Kicks and Fighter Pursuit
+
+Running Kicks (RunningKick=1) includes standing kicks. Let a hostile soldier run straight at Rico. Check for the running kick and dodge sideways before contact. The retail action selects the animation. Both kicks require close range at impact.
+
+Fighter Pursuit (FighterPursuit=1) includes attack passes. Fly across an airborne hostile fighter's path in free roam. Check for pursuit up to 850 m, lead on crossing targets, close-range breakaway and no firing beyond 185 m. This option uses existing fighters.
