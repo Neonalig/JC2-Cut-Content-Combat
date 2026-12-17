@@ -1,7 +1,7 @@
 {
   "requires": { "JC2 Asset Composition": ">=0.7.18" },
   "category": "Combat",
-  "description": "Try a Signature Gun grenade secondary, military kicks and fixed-wing attack passes. Requires JC2 Asset Composition 0.7.18 or later. The pistol options require the Signature Gun DLC.",
+  "description": "Try a Signature Gun grenade secondary, detachable vehicle machine guns, military kicks and fixed-wing attack passes. Requires JC2 Asset Composition 0.7.18 or later. The pistol options require the Signature Gun DLC.",
   "pages": {
     "Weapons": [
       ["Signature Grenade", [
@@ -9,7 +9,11 @@
         ["Muzzle Launch Preview", "Launch one fragmentation grenade from the Signature Gun in Fine Aim.", {"SignatureGrenadeThrow":"1", "RequireFineAim":"1", "MuzzleLaunch":"1"}],
         ["All Signature Throws", "Use the faster throw whenever the Signature Gun is the only drawn gun.", {"SignatureGrenadeThrow":"1", "RequireFineAim":"0", "MuzzleLaunch":"0"}],
         ["Stock Throws", "Keep the stock grenade throw.", {"SignatureGrenadeThrow":"0"}]
-      ], "Uses the equipped fragmentation grenade.", {"preferred":0}]
+      ], "Uses the equipped fragmentation grenade.", {"preferred":0}],
+      ["Mounted Machine Gun", [
+        ["Fixed Machine Guns", "Keep vehicle machine guns attached.", {"MountedDetach":"0"}],
+        ["Detach Machine Gun", "Hold Left Ctrl through a normal turret exit in free roam to take its mounted machine gun.", {"MountedDetach":"1"}]
+      ], "Uses the vehicle gun and the retail carry slot.", {"preferred":0}]
     ],
     "Melee": [
       ["Military Melee", [

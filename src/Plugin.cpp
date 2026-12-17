@@ -1,5 +1,6 @@
 #include <Windows.h>
 #include "Aerial.h"
+#include "Detach.h"
 #include "Grenade.h"
 #include "Kick.h"
 #include "JC2Gameplay.h"
@@ -28,6 +29,8 @@ constexpr DWORD filterCollector = 0x5EF990, collectorTable = 0xEB4D74;
 constexpr DWORD planeUpdate = 0x797130, planeControllerTable = 0xEC22D0, characterBaseTable = 0xE5602C;
 constexpr DWORD airplaneTable = 0xEBFDDC, helicopterTable = 0xEBF804, actionWrite = 0x986860;
 constexpr DWORD dispatchEvent = 0x4E3790, missionManager = 0x11919FC, unboundAction = 0x12A1EE8;
+constexpr DWORD mountExitSite = 0x82B4A3, mountExitTable = 0xEC7C1C, mountTable = 0xEB4154;
+constexpr DWORD transferMountGun = 0x763FE0, finishMountExit = 0x6FEBF0;
 constexpr unsigned government = 0, locomotionLayer = 0;
 constexpr DWORD characterTable = 0xEB881C, inventoryTable = 0xEBA66C, weaponTable = 0xEB455C;
 constexpr DWORD weaponTypeLookup = 0x4FFEA0, weaponRegistry = 0x11917F4, playerManager = 0x118FB24;
@@ -39,6 +42,7 @@ bool muzzleLaunch = false;
 bool signatureGrenade = true;
 bool militaryKick = false;
 bool aerialCombat = false;
+bool mountedDetach = false;
 BYTE* resumePlaneUpdate{};
 std::atomic<bool> active{};
 std::atomic<unsigned> generation{};
@@ -457,7 +461,7 @@ const BYTE* SingleWeapon(const BYTE* owner, bool checkExplosive)
     return combat::SingleHand(mode) ? Read<const BYTE*>(inventory, 0x3C + (mode - 1) * 8) : nullptr;
 }
 
-bool IsSignatureGun(const BYTE* weapon)
+bool IsWeaponType(const BYTE* weapon, const char* name)
 {
     const auto* registry = Read<const BYTE*>(At(weaponRegistry), 0);
     if (!registry || !weapon || Read<const BYTE*>(weapon, 0) != At(weaponTable))
@@ -466,8 +470,98 @@ bool IsSignatureGun(const BYTE* weapon)
     if (!definition)
         return false;
     using FindType = unsigned(__thiscall*)(const BYTE*, const char*);
-    const auto signatureType = reinterpret_cast<FindType>(At(weaponTypeLookup))(registry, "Signature Gun");
-    return signatureType != ~0u && Read<unsigned>(definition, 0) == signatureType;
+    const auto type = reinterpret_cast<FindType>(At(weaponTypeLookup))(registry, name);
+    return type != ~0u && Read<unsigned>(definition, 0) == type;
+}
+
+bool TryDetachMountGun(BYTE* action, const BYTE* actorRef, const BYTE* mountRef)
+{
+    __try
+    {
+        if (!active.load() || Read<const BYTE*>(action, 0) != At(mountExitTable) ||
+            !jc2::ReadGameplayState(game).Active())
+            return false;
+        constexpr unsigned mode = 0x12C, stage = 0xCC, carryFlag = 0x128;
+        if (!combat::CanDetachMountedGun(Read<unsigned>(action, mode), Read<unsigned>(action, stage),
+            action[carryFlag] != 0, (GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0))
+            return false;
+        const auto* missions = Read<const BYTE*>(At(missionManager), 0);
+        const auto* base = Read<const BYTE*>(actorRef, 0);
+        if (!missions || Read<unsigned>(missions, 0xD8) || !base ||
+            Read<const BYTE*>(base, 0) != At(characterBaseTable))
+            return false;
+        const auto* actor = base - 0xF0;
+        if (!LocalPlayer(actor))
+            return false;
+        const auto* inventory = Read<const BYTE*>(actor, 0x484);
+        const auto* node = Read<const BYTE*>(mountRef, 0);
+        if (!inventory || Read<const BYTE*>(inventory, 0) != At(inventoryTable) ||
+            Read<const BYTE*>(inventory, 0xC8) != actor || Read<const BYTE*>(inventory, 0x5C) ||
+            !node || !Read<const BYTE*>(mountRef, 4) || Read<const BYTE*>(base, 0x1F0) != node)
+            return false;
+        const auto* count = Read<const BYTE*>(node, 0x1C);
+        const auto* mountBase = count && Read<long>(count, 4) > 0 ? Read<const BYTE*>(node, 0x18) : nullptr;
+        const auto* mount = mountBase ? mountBase - 4 : nullptr;
+        if (!mount || Read<const BYTE*>(mount, 0) != At(mountTable))
+            return false;
+        const auto* weapon = Read<const BYTE*>(mount, 0x200);
+        if (!IsWeaponType(weapon, "HeavyMachineGun") || Read<const BYTE*>(weapon, 0x94) == actor ||
+            Read<const BYTE*>(weapon, 0x224)[0x1CA] || !active.load())
+            return false;
+
+        const void* const ownerRef[]{actor, Read<const void*>(actorRef, 4)};
+        using Transfer = void(__thiscall*)(BYTE*, const void*, const BYTE*);
+        action[carryFlag] = 1;
+        reinterpret_cast<Transfer>(At(transferMountGun))(action, ownerRef, mountRef);
+        const bool carried = Read<const BYTE*>(inventory, 0x5C) == weapon &&
+            Read<const BYTE*>(weapon, 0x94) == actor && !Read<const BYTE*>(mount, 0x200);
+        jc2::logging::Write(logPath, carried ? "Detached the vehicle's mounted machine gun." :
+            "The vehicle's native mounted machine gun transfer did not complete.");
+        return carried;
+    }
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION || GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
+        EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
+        jc2::logging::Write(logPath, "Could not complete the mounted machine gun transfer.");
+        return false;
+    }
+}
+
+void __cdecl FinishMountedExit(BYTE* action, const BYTE* actorRef, const BYTE* mountRef, const void* finish)
+{
+    using Finish = void(__thiscall*)(BYTE*, const BYTE*);
+    const auto stock = reinterpret_cast<Finish>(finish);
+    if (finish != At(finishMountExit))
+    {
+        stock(action, actorRef);
+        return;
+    }
+    const auto flag = action[0x128];
+    __try
+    {
+        if (!TryDetachMountGun(action, actorRef, mountRef))
+            action[0x128] = flag;
+        stock(action, actorRef);
+    }
+    __finally
+    {
+        action[0x128] = flag;
+    }
+}
+
+__declspec(naked) void MountedExit()
+{
+    __asm {
+        mov edx, dword ptr [edx + 54h]
+        push edx
+        lea edx, [ebp - 0C4h]
+        push edx
+        push eax
+        push esi
+        call FinishMountedExit
+        add esp, 10h
+        ret
+    }
 }
 
 void QueueRequest(combat::LaunchRequest next, unsigned observedGeneration)
@@ -545,7 +639,7 @@ BYTE* ObserveInput(const BYTE* owner, BYTE* input)
             return nullptr;
         const auto aimMode = Read<unsigned>(player, 0x300);
         const auto* weapon = SingleWeapon(owner, true);
-        const bool eligible = (!requireFineAim || (aimMode >= 1 && aimMode <= 3)) && IsSignatureGun(weapon);
+        const bool eligible = (!requireFineAim || (aimMode >= 1 && aimMode <= 3)) && IsWeaponType(weapon, "Signature Gun");
         if (eligible && muzzleLaunch && active.load() && generation.load() == observedGeneration &&
             LaunchFromWeapon(owner, weapon))
         {
@@ -668,6 +762,18 @@ constexpr BYTE throwCheckStart[]{0x53, 0x56, 0x8B, 0xD9, 0x33, 0xF6};
 constexpr BYTE aimCheckStart[]{0x56, 0x8B, 0xF1, 0x8D, 0x8E, 0xF0, 0x00, 0x00, 0x00};
 constexpr BYTE attackEnd[]{0xB8, 0x04, 0x00, 0x00, 0x00, 0x5E, 0x8B, 0xE5, 0x5D, 0xC2, 0x0C, 0x00};
 constexpr BYTE planeStart[]{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x14};
+constexpr BYTE mountExitCall[]{0x8B, 0x52, 0x54, 0x50, 0x8B, 0xCE, 0xFF, 0xD2};
+
+bool MountCompatible()
+{
+    constexpr BYTE transferStart[]{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x28, 0x53, 0x56, 0x8B, 0x75, 0x08};
+    constexpr BYTE finishStart[]{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1, 0x8B, 0x4D, 0x08};
+    return !std::memcmp(At(transferMountGun), transferStart, sizeof(transferStart)) &&
+        !std::memcmp(At(finishMountExit), finishStart, sizeof(finishStart)) &&
+        !std::memcmp(At(weaponTypeLookup), typeStart, sizeof(typeStart)) &&
+        Read<const BYTE*>(At(mountExitTable), 0x54) == At(finishMountExit) &&
+        Read<const BYTE*>(At(mountExitTable), 0x60) == At(transferMountGun);
+}
 
 bool TerrainCompatible()
 {
@@ -726,8 +832,11 @@ bool SetHooks(bool enable)
         {launchSite, muzzleLaunch ? reinterpret_cast<const void*>(&PositionGrenade) : nullptr, 0xE8, {0xE8}, 5},
         {attackSite, militaryKick ? reinterpret_cast<const void*>(&AttackTail) : nullptr, 0xE8, {0xE8}, 5},
         {planeUpdate, aerialCombat ? reinterpret_cast<const void*>(&PlaneUpdate) : nullptr, 0xE9,
-            {planeStart[0], planeStart[1], planeStart[2], planeStart[3], planeStart[4], planeStart[5]}, 6}
+            {planeStart[0], planeStart[1], planeStart[2], planeStart[3], planeStart[4], planeStart[5]}, 6},
+        {mountExitSite, mountedDetach ? reinterpret_cast<const void*>(&MountedExit) : nullptr, 0xE8, {},
+            sizeof(mountExitCall)}
     };
+    std::memcpy(patches[5].expected.data(), mountExitCall, sizeof(mountExitCall));
     const DWORD relative = grenadeInput - inputSite - 5;
     std::memcpy(patches[0].expected.data() + 1, &relative, sizeof(relative));
     const DWORD releaseRelative = nativeLaunch - launchSite - 5;
@@ -741,7 +850,8 @@ bool SetHooks(bool enable)
 bool Install()
 {
     if (active.load() || ((militaryKick || aerialCombat) && (!TerrainCompatible() || !FactionCompatible())) ||
-        (militaryKick && !KickCompatible()) || (aerialCombat && !AerialCompatible()))
+        (militaryKick && !KickCompatible()) || (aerialCombat && !AerialCompatible()) ||
+        (mountedDetach && !MountCompatible()))
         return false;
     if (muzzleLaunch && (std::memcmp(At(prepareGrenade), prepareStart, sizeof(prepareStart)) ||
         std::memcmp(At(releaseGrenade), releaseStart, sizeof(releaseStart)) ||
@@ -794,6 +904,8 @@ bool Start()
             jc2::logging::Write(logPath, "Installed Military Kick Preview.");
         if (aerialCombat)
             jc2::logging::Write(logPath, "Installed Armed Fighter Passes.");
+        if (mountedDetach)
+            jc2::logging::Write(logPath, "Installed Mounted Machine Gun Detach.");
         return true;
     }
     Suspend();
@@ -825,8 +937,9 @@ extern "C" __declspec(dllexport) void __cdecl InitializeASI()
     signatureGrenade = GetPrivateProfileIntW(L"General", L"SignatureGrenadeThrow", 1, ini.c_str()) != 0;
     militaryKick = GetPrivateProfileIntW(L"General", L"MilitaryKick", 0, ini.c_str()) != 0;
     aerialCombat = GetPrivateProfileIntW(L"General", L"AerialCombat", 0, ini.c_str()) != 0;
+    mountedDetach = GetPrivateProfileIntW(L"General", L"MountedDetach", 0, ini.c_str()) != 0;
     const bool enabled = GetPrivateProfileIntW(L"General", L"Enabled", 1, ini.c_str()) &&
-        (signatureGrenade || militaryKick || aerialCombat);
+        (signatureGrenade || militaryKick || aerialCombat || mountedDetach);
     if (jc2::logging::Enabled(ini.c_str(), L"General"))
     {
         wcscpy_s(logPath, (folder / L"JC2CutContentCombat.log").c_str());

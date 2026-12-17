@@ -8,4 +8,6 @@ Military Kick Preview lets hostile military actors in the stock Attack routine t
 
 Armed Fighter Passes is a preview for hostile military pilots already flying armed planes. They can pursue Rico's plane or helicopter in free roam and fire their primary mount on a clear, aligned pass. The preview adds pursuit steering to the retail flight controller and uses the plane's existing weapons.
 
+Detach Machine Gun is a preview for vehicle turret machine guns. Hold Left Ctrl until Rico finishes the normal turret exit in free roam. The game uses the actual turret weapon and the carry slot used by the retail detachable minigun. [Mounted Gun](https://justcause.fandom.com/wiki/Mounted_Gun)
+
 See [INSTALL.md](INSTALL.md) for the Vortex options and test steps.

@@ -12,6 +12,8 @@ Choose **Military Kick Preview** or set `MilitaryKick=1` to let hostile military
 
 Choose **Armed Fighter Passes** or set `AerialCombat=1` to try military fighter pursuit in free roam. A pass requires an existing armed, hostile fighter and Rico in a different airborne plane or helicopter, with room above the terrain.
 
+Choose **Detach Machine Gun** or set `MountedDetach=1` to take a vehicle turret machine gun on dismount. Hold Left Ctrl until Rico finishes a normal turret exit in free roam. Rico needs an empty carry slot.
+
 ## Preview checks
 
 1. Equip Rico's Signature Gun by itself and select fragmentation grenades.
@@ -40,3 +42,10 @@ Choose **Armed Fighter Passes** or set `AerialCombat=1` to try military fighter 
 2. Find an occupied hostile fighter already airborne. Fly above open terrain and bring the fighter within roughly 400 metres.
 3. Look for the fighter to turn toward Rico and fire on a clear pass. Try flying low or ending the pursuit to check that the fighter returns to its regular flight behavior.
 4. Check `JC2CutContentCombat.log` for installation and the primary weapon dispatch. Include the location, aircraft and log when reporting the result.
+
+## Mounted machine gun checks
+
+1. Enable Detach Machine Gun and `Logging=1`. Find a parked Maddox FVA 45 with a turret in free roam and take the gunner position.
+2. Exit the turret normally while holding Left Ctrl. Keep the key held through the entire exit. Check whether Rico can fire the carried gun and the vehicle turret loses the weapon.
+3. Try dropping the weapon and switching back to the other equipped weapons. With another vehicle, leave the turret without holding Left Ctrl and confirm the turret still fires.
+4. Check `JC2CutContentCombat.log` for the transfer result. Include any hand alignment, firing or re-entry issues with the vehicle name when reporting the preview.
