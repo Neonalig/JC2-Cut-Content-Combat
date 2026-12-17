@@ -1,0 +1,14 @@
+{
+  "requires": { "JC2 Asset Composition": ">=0.7.18" },
+  "category": "Combat",
+  "description": "Add a faster grenade throw to Rico's Signature Gun. Requires the Signature Gun DLC and JC2 Asset Composition 0.7.18 or later.",
+  "pages": {
+    "Weapons": [
+      ["Signature Grenade Throw", [
+        ["Fine Aim Throws", "Hold the Signature Gun by itself and enter Fine Aim to use the faster throw.", {"SignatureGrenadeThrow":"1", "RequireFineAim":"1"}],
+        ["All Signature Throws", "Use the faster throw whenever the Signature Gun is the only drawn gun.", {"SignatureGrenadeThrow":"1", "RequireFineAim":"0"}],
+        ["Stock Throws", "Keep the stock grenade throw.", {"SignatureGrenadeThrow":"0"}]
+      ], "Uses the equipped fragmentation grenade and stock throw animation.", {"preferred":0}]
+    ]
+  }
+}
