@@ -34,11 +34,13 @@ constexpr DWORD transferMountGun = 0x763FE0, finishMountExit = 0x6FEBF0;
 constexpr unsigned government = 0, locomotionLayer = 0;
 constexpr DWORD characterTable = 0xEB881C, inventoryTable = 0xEBA66C, weaponTable = 0xEB455C;
 constexpr DWORD weaponTypeLookup = 0x4FFEA0, weaponRegistry = 0x11917F4, playerManager = 0x118FB24;
-constexpr unsigned throwGrenade = 15;
+constexpr DWORD actionNames = 0x1071DE8, activeGunSlot = 0x7B6F20, secondaryGunRef = 0x51D0B0;
+constexpr unsigned fireLeft = 12, fireRight = 13, throwGrenade = 15;
 BYTE* game{};
 wchar_t logPath[MAX_PATH]{};
 bool requireFineAim = true;
 bool muzzleLaunch = false;
+bool offhandLaunch = false;
 bool signatureGrenade = true;
 bool militaryKick = false;
 bool aerialCombat = false;
@@ -49,6 +51,7 @@ std::atomic<unsigned> generation{};
 std::mutex requestMutex;
 combat::LaunchRequest request;
 thread_local combat::SuppressedThrow suppressed;
+thread_local combat::OffhandInput offhandInput;
 thread_local const BYTE* launchedGrenade{};
 thread_local const combat::MuzzleFrame* muzzleFrame{};
 
@@ -592,7 +595,8 @@ bool LaunchFromWeapon(const BYTE* owner, const BYTE* weapon)
     auto frame = Read<combat::MuzzleFrame>(weapon, 0x124);
     if (!frame.Near(Read<combat::Velocity>(owner, 0x18C)))
     {
-        jc2::logging::Write(logPath, "Signature Grenade used a hand throw because the muzzle frame was unavailable.");
+        jc2::logging::Write(logPath, offhandLaunch ? "Offhand launch skipped because the muzzle frame was unavailable." :
+            "Signature Grenade used a hand throw because the muzzle frame was unavailable.");
         return false;
     }
     using ActorAction = void(__thiscall*)(const BYTE*);
@@ -615,6 +619,25 @@ bool LaunchFromWeapon(const BYTE* owner, const BYTE* weapon)
     return true;
 }
 
+void ObserveOffhand(const BYTE* owner, BYTE* input, const BYTE* player, unsigned observedGeneration)
+{
+    using ReadAction = BYTE*(__thiscall*)(BYTE*, unsigned);
+    const auto read = reinterpret_cast<ReadAction>(At(actionRead));
+    const auto phase = [input, read](unsigned command) {
+        const auto* state = read(input, command);
+        return state && state != At(unboundAction) ? state[3] & 7u : 0u;
+    };
+    if (!offhandInput.Pressed(input, observedGeneration, phase(fireLeft), phase(fireRight), phase(throwGrenade)))
+        return;
+    const auto aimMode = Read<unsigned>(player, 0x300);
+    if (aimMode < 1 || aimMode > 3)
+        return;
+    const auto* weapon = SingleWeapon(owner, true);
+    if (IsWeaponType(weapon, "Signature Gun") && active.load() && generation.load() == observedGeneration &&
+        LaunchFromWeapon(owner, weapon))
+        jc2::logging::Write(logPath, "Launched a grenade using the Signature Gun's Fire Left binding.");
+}
+
 BYTE* ObserveInput(const BYTE* owner, BYTE* input)
 {
     const auto observedGeneration = generation.load();
@@ -623,6 +646,11 @@ BYTE* ObserveInput(const BYTE* owner, BYTE* input)
         const auto* player = LocalPlayer(owner);
         if (!player || !input || !input[0x20] || !jc2::ReadGameplayState(game).Active())
             return nullptr;
+        if (offhandLaunch)
+        {
+            ObserveOffhand(owner, input, player, observedGeneration);
+            return nullptr;
+        }
         using ReadAction = BYTE*(__thiscall*)(BYTE*, unsigned);
         auto* action = reinterpret_cast<ReadAction>(At(actionRead))(input, throwGrenade);
         if (!action || action == At(unboundAction))
@@ -805,6 +833,17 @@ bool AerialCompatible()
         Read<const BYTE*>(At(planeControllerTable), 0x18) == At(planeUpdate);
 }
 
+bool OffhandCompatible()
+{
+    constexpr BYTE rightSlotStart[]{0x83, 0x79, 0x4C, 0x00, 0xB8, 0x05, 0x00, 0x00, 0x00};
+    constexpr BYTE leftSlotStart[]{0x33, 0xC0, 0x39, 0x41, 0x3C, 0x74, 0x06, 0x83, 0x79, 0x64, 0x04};
+    return !std::memcmp(At(activeGunSlot), rightSlotStart, sizeof(rightSlotStart)) &&
+        !std::memcmp(At(secondaryGunRef), leftSlotStart, sizeof(leftSlotStart)) &&
+        Read<const BYTE*>(At(actionNames), fireLeft * 4) == At(0xE46678) &&
+        Read<const BYTE*>(At(actionNames), fireRight * 4) == At(0xE461B4) &&
+        Read<const BYTE*>(At(actionNames), throwGrenade * 4) == At(0xE4C950);
+}
+
 bool KickCompatible()
 {
     constexpr BYTE targetStart[]{0x55, 0x8B, 0xEC, 0x56, 0x8B, 0x75, 0x08, 0x57, 0x8B, 0x3E};
@@ -851,7 +890,7 @@ bool Install()
 {
     if (active.load() || ((militaryKick || aerialCombat) && (!TerrainCompatible() || !FactionCompatible())) ||
         (militaryKick && !KickCompatible()) || (aerialCombat && !AerialCompatible()) ||
-        (mountedDetach && !MountCompatible()))
+        (mountedDetach && !MountCompatible()) || (offhandLaunch && !OffhandCompatible()))
         return false;
     if (muzzleLaunch && (std::memcmp(At(prepareGrenade), prepareStart, sizeof(prepareStart)) ||
         std::memcmp(At(releaseGrenade), releaseStart, sizeof(releaseStart)) ||
@@ -898,8 +937,11 @@ bool Start()
     if (jc2::WatchGameplay("CutContentCombat::Gameplay", Suspend, Install, logPath))
     {
         if (signatureGrenade)
-            jc2::logging::Write(logPath, muzzleLaunch ? "Installed Signature Grenade Launch." :
-                "Installed Signature Grenade Throw.");
+        {
+            const auto* feature = offhandLaunch ? "Installed Offhand Grenade Launch." :
+                muzzleLaunch ? "Installed Signature Grenade Launch." : "Installed Signature Grenade Throw.";
+            jc2::logging::Write(logPath, feature);
+        }
         if (militaryKick)
             jc2::logging::Write(logPath, "Installed Military Kick Preview.");
         if (aerialCombat)
@@ -954,7 +996,9 @@ extern "C" __declspec(dllexport) void __cdecl InitializeASI()
         return;
     }
     requireFineAim = GetPrivateProfileIntW(L"General", L"RequireFineAim", 1, ini.c_str()) != 0;
-    muzzleLaunch = signatureGrenade && GetPrivateProfileIntW(L"General", L"MuzzleLaunch", 0, ini.c_str()) != 0;
+    offhandLaunch = signatureGrenade && GetPrivateProfileIntW(L"General", L"OffhandLaunch", 0, ini.c_str()) != 0;
+    muzzleLaunch = signatureGrenade && (offhandLaunch ||
+        GetPrivateProfileIntW(L"General", L"MuzzleLaunch", 0, ini.c_str()) != 0);
     resumePlaneUpdate = At(planeUpdate + sizeof(planeStart));
     jc2::QueueStartup("CutContentCombat::Install", Start, logPath);
 }

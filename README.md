@@ -4,6 +4,8 @@ Signature Grenade Throw gives Rico's Signature Gun a faster, flatter grenade thr
 
 Fine Aim Throws uses Rico's retail throw animation. Muzzle Launch Preview releases the grenade on press using the drawn pistol's projectile frame, with the stock explosion and ammunition. The options interpret the early Signature Gun promotion using the installed DLC pistol and stock fragmentation grenade. [Just Cause Wiki](https://justcause.fandom.com/wiki/Cut_game_content_from_Just_Cause_2)
 
+Offhand Grenade Launch uses Fire Left in Fine Aim with the Signature Gun drawn alone in either one-handed slot and fragmentation grenades selected. Fire Right shoots the pistol. Throw Explosives uses the regular grenade throw.
+
 Military Kick Preview lets hostile military actors in the stock Attack routine try a kick at Rico in close quarters. The preview requests a retail animation state, then checks range, facing and obstruction before applying damage. The retail event track supplies a swish at 0.25 seconds. The mod supplies the hit at that point.
 
 Armed Fighter Passes is a preview for hostile military pilots already flying armed planes. They can pursue Rico's plane or helicopter in free roam and fire their primary mount on a clear, aligned pass. The preview adds pursuit steering to the retail flight controller and uses the plane's existing weapons.

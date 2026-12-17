@@ -4,6 +4,8 @@ Install through Vortex and deploy on Steam Just Cause 2 with JC2 Asset Compositi
 
 Choose **Fine Aim Throws** to use the faster throw only in Fine Aim. Choose **Muzzle Launch Preview** to launch the grenade from the pistol while in Fine Aim. **All Signature Throws** uses the faster throw whenever the pistol is drawn by itself. **Stock Throws** disables the feature.
 
+Choose **Offhand Grenade Launch** or set `OffhandLaunch=1` to use Fire Left for the muzzle launch. Bind Fire Left separately from Fire Right and Throw Explosives. The feature works in Fine Aim with the Signature Gun drawn by itself and fragmentation grenades selected. Fire Right still shoots the pistol, while Throw Explosives uses the stock throw.
+
 Use the game's Throw Explosives binding with fragmentation grenades selected. The grenade keeps the stock fuse and ammunition. The throw options use Rico's stock throw animation. Triggered explosives and dual wield use their stock controls.
 
 For manual installation, place `JC2CutContentCombat.asi` and `JC2CutContentCombat.ini` next to `JustCause2.exe`. Use `MuzzleLaunch=1` to enable the muzzle preview, `SignatureGrenadeThrow=0` to disable the feature, or `RequireFineAim=0` to also use the equipped mode from the hip. Restart the game after changing settings.
@@ -28,6 +30,13 @@ Choose **Detach Machine Gun** or set `MountedDetach=1` to take a vehicle turret 
 2. Check that one grenade leaves the muzzle on press and one grenade is consumed. Hold the button and check for a single grenade. Release and press again.
 3. Repeat immediately after drawing the weapon and near a wall. A frame the plugin cannot validate uses the faster hand throw. The log can identify a frame fallback and a muzzle release.
 4. Repeat from the hip, with two drawn pistols, with another weapon and with triggered explosives. Check their regular controls.
+
+## Offhand launch checks
+
+1. Enable Offhand Grenade Launch. In Fine Aim with fragmentation grenades selected, press Fire Left with the Signature Gun drawn by itself. Check for one grenade from the muzzle. Hold Fire Left and check that the gun launches only once.
+2. Repeat with the Signature Gun in the other one-handed inventory slot. Fire Right should still shoot a bullet. Throw Explosives should still throw a grenade by hand.
+3. Test Fire Left from the hip, with another pistol drawn, with another weapon and with triggered explosives selected. Check the stock controls in each case.
+4. Test Fire Left and Fire Right in dual wield. Both should fire their regular weapons. Check `JC2CutContentCombat.log` for the offhand launch result while using the Signature Gun by itself.
 
 ## Military kick checks
 

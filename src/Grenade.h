@@ -7,6 +7,25 @@
 namespace combat {
 constexpr bool SingleHand(unsigned mode) { return mode == 1 || mode == 2; }
 
+struct OffhandInput {
+    const void* owner{};
+    unsigned generation{};
+    bool pressed{};
+
+    bool Pressed(const void* input, unsigned currentGeneration, unsigned offhand, unsigned primary, unsigned grenade)
+    {
+        if (owner != input || generation != currentGeneration)
+            *this = {input, currentGeneration, false};
+        if (offhand != 2)
+        {
+            pressed = offhand == 3;
+            return false;
+        }
+        const bool first = !std::exchange(pressed, true);
+        return first && primary != 2 && primary != 3 && grenade != 2 && grenade != 3;
+    }
+};
+
 struct LaunchRequest {
     const void* owner{};
     const void* weapon{};

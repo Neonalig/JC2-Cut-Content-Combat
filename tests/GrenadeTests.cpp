@@ -51,4 +51,13 @@ int main()
         return 12;
     if (combat::NeutralAction(0xA2BCDEF0u) != 0xA0BCD000u)
         return 13;
+
+    combat::OffhandInput offhand;
+    if (!offhand.Pressed(&owner, 3, 2, 0, 0) || offhand.Pressed(&owner, 3, 2, 0, 0) ||
+        offhand.Pressed(&owner, 3, 3, 0, 0) || offhand.Pressed(&owner, 3, 4, 0, 0) ||
+        !offhand.Pressed(&owner, 3, 2, 0, 0))
+        return 14;
+    if (offhand.Pressed(&owner, 4, 2, 2, 0) || offhand.Pressed(&owner, 4, 2, 0, 0) ||
+        offhand.Pressed(&owner, 5, 2, 0, 3) || !offhand.Pressed(&other, 5, 2, 0, 0))
+        return 15;
 }

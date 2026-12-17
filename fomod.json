@@ -7,6 +7,7 @@
       ["Signature Grenade", [
         ["Fine Aim Throws", "Hold the Signature Gun by itself and enter Fine Aim to use the faster throw.", {"SignatureGrenadeThrow":"1", "RequireFineAim":"1", "MuzzleLaunch":"0"}],
         ["Muzzle Launch Preview", "Launch one fragmentation grenade from the Signature Gun in Fine Aim.", {"SignatureGrenadeThrow":"1", "RequireFineAim":"1", "MuzzleLaunch":"1"}],
+        ["Offhand Grenade Launch", "Use Fire Left to launch a grenade in Fine Aim with the Signature Gun drawn by itself.", {"SignatureGrenadeThrow":"1", "OffhandLaunch":"1"}],
         ["All Signature Throws", "Use the faster throw whenever the Signature Gun is the only drawn gun.", {"SignatureGrenadeThrow":"1", "RequireFineAim":"0", "MuzzleLaunch":"0"}],
         ["Stock Throws", "Keep the stock grenade throw.", {"SignatureGrenadeThrow":"0"}]
       ], "Uses the equipped fragmentation grenade.", {"preferred":0}],
