@@ -2,11 +2,11 @@
 
 Install through Vortex and deploy on Steam Just Cause 2 with JC2 Asset Composition 0.7.18 or later, the Signature Gun DLC and an ASI loader.
 
-Choose **Fine Aim Throws** to use the faster throw only in Fine Aim, or **All Signature Throws** for every grenade throw with the pistol drawn by itself. **Stock Throws** disables the feature.
+Choose **Fine Aim Throws** to use the faster throw only in Fine Aim. Choose **Muzzle Launch Preview** to launch the grenade from the pistol while in Fine Aim. **All Signature Throws** uses the faster throw whenever the pistol is drawn by itself. **Stock Throws** disables the feature.
 
-Use the game's Throw Explosives binding with fragmentation grenades selected. The grenade uses Rico's stock throw animation and fuse. Triggered explosives and dual wield use their stock controls.
+Use the game's Throw Explosives binding with fragmentation grenades selected. The grenade keeps the stock fuse and ammunition. The throw options use Rico's stock throw animation. Triggered explosives and dual wield use their stock controls.
 
-For manual installation, place `JC2CutContentCombat.asi` and `JC2CutContentCombat.ini` next to `JustCause2.exe`. Use `SignatureGrenadeThrow=0` to disable the option, or `RequireFineAim=0` to enable it from the hip. Restart the game after changing settings.
+For manual installation, place `JC2CutContentCombat.asi` and `JC2CutContentCombat.ini` next to `JustCause2.exe`. Use `MuzzleLaunch=1` to enable the muzzle preview, `SignatureGrenadeThrow=0` to disable the feature, or `RequireFineAim=0` to also use the equipped mode from the hip. Restart the game after changing settings.
 
 ## Preview checks
 
@@ -15,3 +15,10 @@ For manual installation, place `JC2CutContentCombat.asi` and `JC2CutContentComba
 3. Repeat with the Signature Gun in the other one-handed slot. Verify that dual wield still fires both guns and that a different pistol, a rifle and triggered explosives behave normally.
 4. Pause during a throw and resume. Check that the next hip throw remains stock.
 5. With `Logging=1`, check `JC2CutContentCombat.log` for installation and launch lines.
+
+## Muzzle launch checks
+
+1. Use Muzzle Launch Preview in the installer. Select the Signature Gun and fragmentation grenades, and tap Throw Explosives while in Fine Aim.
+2. Check that one grenade leaves the muzzle on press and one grenade is consumed. Hold the button and check for a single grenade. Release and press again.
+3. Repeat immediately after drawing the weapon and near a wall. A frame the plugin cannot validate uses the faster hand throw. The log can identify a frame fallback and a muzzle release.
+4. Repeat from the hip, with two drawn pistols, with another weapon and with triggered explosives. Check their regular controls.

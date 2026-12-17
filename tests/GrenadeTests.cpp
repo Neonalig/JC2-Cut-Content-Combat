@@ -35,4 +35,20 @@ int main()
     combat::Velocity vertical{0.0f, 5.0f, 0.0f};
     if (combat::Accelerate(invalid) || combat::Accelerate(vertical))
         return 9;
+
+    combat::MuzzleFrame frame{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {8, 2, -5, 1}};
+    if (!frame.Near({7.0f, 2.0f, -5.0f}) || frame.Near({12.0f, 2.0f, -5.0f}) ||
+        frame.Near({7.0f, std::numeric_limits<float>::quiet_NaN(), -5.0f}))
+        return 10;
+    frame.forward[2] = 0;
+    if (frame.Near({7.0f, 2.0f, -5.0f}))
+        return 11;
+
+    combat::SuppressedThrow suppressed{&owner, 3};
+    if (suppressed.Pending(&owner, 3, 2) || !suppressed.Pending(&owner, 3, 3) ||
+        !suppressed.Pending(&owner, 3, 4) || suppressed.Pending(&owner, 3, 0) ||
+        suppressed.Pending(&other, 3, 3) || suppressed.Pending(&owner, 4, 3))
+        return 12;
+    if (combat::NeutralThrow(0xA2BCDEF0u) != 0xA0BCD000u)
+        return 13;
 }

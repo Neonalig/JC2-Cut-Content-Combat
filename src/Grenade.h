@@ -24,6 +24,38 @@ struct Velocity {
     float x, y, z;
 };
 
+struct alignas(16) MuzzleFrame {
+    float right[4], up[4], forward[4], position[4];
+
+    bool Near(Velocity character) const
+    {
+        const auto validAxis = [](const float (&axis)[4]) {
+            const float length = axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2];
+            return length > 0.5f && length < 1.5f && std::abs(axis[3]) < 0.01f;
+        };
+        const float x = position[0] - character.x;
+        const float y = position[1] - character.y;
+        const float z = position[2] - character.z;
+        return x * x + y * y + z * z < 9.0f && std::abs(position[3] - 1.0f) < 0.01f &&
+            validAxis(right) && validAxis(up) && validAxis(forward);
+    }
+};
+
+struct SuppressedThrow {
+    const void* input{};
+    unsigned generation{};
+
+    bool Pending(const void* current, unsigned activeGeneration, unsigned phase) const
+    {
+        return input && input == current && generation == activeGeneration && (phase == 3 || phase == 4);
+    }
+};
+
+constexpr std::uint32_t NeutralThrow(std::uint32_t action)
+{
+    return action & ~0x07000FFFu;
+}
+
 inline bool Accelerate(Velocity& velocity)
 {
     const float horizontal = std::hypot(velocity.x, velocity.z);
