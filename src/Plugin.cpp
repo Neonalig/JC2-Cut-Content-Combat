@@ -1027,8 +1027,7 @@ extern "C" __declspec(dllexport) void __cdecl InitializeASI()
     militaryKick |= runningKick;
     aerialCombat |= fighterPursuit;
     mountedDetach = GetPrivateProfileIntW(L"General", L"MountedDetach", 1, ini.c_str()) != 0;
-    const bool enabled = GetPrivateProfileIntW(L"General", L"Enabled", 1, ini.c_str()) &&
-        (signatureGrenade || militaryKick || aerialCombat || mountedDetach);
+    const bool enabled = signatureGrenade || militaryKick || aerialCombat || mountedDetach;
     if (jc2::logging::Enabled(ini.c_str(), L"General"))
     {
         wcscpy_s(logPath, (folder / L"JC2CutContentCombat.log").c_str());

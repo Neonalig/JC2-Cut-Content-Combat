@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(JC2CutContentCombat VERSION 0.7.8 LANGUAGES CXX)
+project(JC2CutContentCombat VERSION 0.7.9 LANGUAGES CXX)
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
     message(FATAL_ERROR "Build with MSVC for Win32.")
 endif()
