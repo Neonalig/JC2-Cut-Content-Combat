@@ -1,6 +1,8 @@
 # Cut Content Combat
 
-Install through Vortex and deploy on Steam Just Cause 2 with JC2 Asset Composition 0.7.18 or later and an ASI loader. The weapon options require the Signature Gun DLC.
+Install Asset Composition 0.9.2 or later. Open **Mods** in the main or pause menu, choose this mod, accept changes and restart JC2. For manual installation, extract the game files beside JustCause2.exe, skipping the fomod folder. Settings are saved per profile.
+
+Install through Vortex and deploy on Steam Just Cause 2 with JC2 Asset Composition 0.9.2 or later and an ASI loader. The weapon options require the Signature Gun DLC.
 
 The installer preselects Offhand Grenade Launch, Detach Machine Gun, Running Kicks and Fighter Pursuit.
 

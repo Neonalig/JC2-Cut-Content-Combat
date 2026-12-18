@@ -1,3 +1,4 @@
+#include "JC2Settings.h"
 #include <Windows.h>
 #include "Aerial.h"
 #include "Detach.h"
@@ -1017,15 +1018,15 @@ extern "C" __declspec(dllexport) void __cdecl InitializeASI()
     if (!length || length >= MAX_PATH)
         return;
     const auto folder = std::filesystem::path(executable).parent_path();
-    const auto ini = folder / L"JC2CutContentCombat.ini";
+    const auto ini = jc2::SettingsFile(folder, "jc2.cut-content-combat", L"JC2CutContentCombat.ini");
     signatureGrenade = GetPrivateProfileIntW(L"General", L"SignatureGrenadeThrow", 1, ini.c_str()) != 0;
-    runningKick = GetPrivateProfileIntW(L"General", L"RunningKick", 0, ini.c_str()) != 0;
-    fighterPursuit = GetPrivateProfileIntW(L"General", L"FighterPursuit", 0, ini.c_str()) != 0;
-    militaryKick = GetPrivateProfileIntW(L"General", L"MilitaryKick", 0, ini.c_str()) != 0;
-    aerialCombat = GetPrivateProfileIntW(L"General", L"AerialCombat", 0, ini.c_str()) != 0;
+    runningKick = GetPrivateProfileIntW(L"General", L"RunningKick", 1, ini.c_str()) != 0;
+    fighterPursuit = GetPrivateProfileIntW(L"General", L"FighterPursuit", 1, ini.c_str()) != 0;
+    militaryKick = GetPrivateProfileIntW(L"General", L"MilitaryKick", 1, ini.c_str()) != 0;
+    aerialCombat = GetPrivateProfileIntW(L"General", L"AerialCombat", 1, ini.c_str()) != 0;
     militaryKick |= runningKick;
     aerialCombat |= fighterPursuit;
-    mountedDetach = GetPrivateProfileIntW(L"General", L"MountedDetach", 0, ini.c_str()) != 0;
+    mountedDetach = GetPrivateProfileIntW(L"General", L"MountedDetach", 1, ini.c_str()) != 0;
     const bool enabled = GetPrivateProfileIntW(L"General", L"Enabled", 1, ini.c_str()) &&
         (signatureGrenade || militaryKick || aerialCombat || mountedDetach);
     if (jc2::logging::Enabled(ini.c_str(), L"General"))
@@ -1042,7 +1043,7 @@ extern "C" __declspec(dllexport) void __cdecl InitializeASI()
         return;
     }
     requireFineAim = GetPrivateProfileIntW(L"General", L"RequireFineAim", 1, ini.c_str()) != 0;
-    offhandLaunch = signatureGrenade && GetPrivateProfileIntW(L"General", L"OffhandLaunch", 0, ini.c_str()) != 0;
+    offhandLaunch = signatureGrenade && GetPrivateProfileIntW(L"General", L"OffhandLaunch", 1, ini.c_str()) != 0;
     muzzleLaunch = signatureGrenade && (offhandLaunch ||
         GetPrivateProfileIntW(L"General", L"MuzzleLaunch", 0, ini.c_str()) != 0);
     resumePlaneUpdate = At(planeUpdate + sizeof(planeStart));
