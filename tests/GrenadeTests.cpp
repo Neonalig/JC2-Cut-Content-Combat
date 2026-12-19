@@ -60,4 +60,14 @@ int main()
     if (offhand.Pressed(&owner, 4, 2, 2, 0) || offhand.Pressed(&owner, 4, 2, 0, 0) ||
         offhand.Pressed(&owner, 5, 2, 0, 3) || !offhand.Pressed(&other, 5, 2, 0, 0))
         return 15;
+
+    if (combat::ReadOffhand(-1) != combat::Offhand::Disabled || combat::ReadOffhand(1) != combat::Offhand::Alone ||
+        combat::ReadOffhand(2) != combat::Offhand::DualWield || combat::ReadOffhand(7) != combat::Offhand::LeftHandFire)
+        return 16;
+    if (!combat::DualWield(4) || combat::DualWield(1) || combat::DualWield(3))
+        return 17;
+    if (!combat::OpenLeftHand(4, true, false, 0) || combat::OpenLeftHand(1, true, false, 0) ||
+        combat::OpenLeftHand(4, false, false, 0) || combat::OpenLeftHand(4, true, true, 0) ||
+        combat::OpenLeftHand(4, true, false, 2))
+        return 18;
 }

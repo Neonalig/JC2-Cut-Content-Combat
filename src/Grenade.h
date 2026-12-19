@@ -6,6 +6,22 @@
 
 namespace combat {
 constexpr bool SingleHand(unsigned mode) { return mode == 1 || mode == 2; }
+constexpr bool DualWield(unsigned mode) { return mode == 4; }
+
+/// Fire Left in Fine Aim, from the OffhandLaunch setting.
+enum class Offhand { Disabled, Alone, DualWield, LeftHandFire };
+
+constexpr Offhand ReadOffhand(int value)
+{
+    return value <= 0 ? Offhand::Disabled : value >= 3 ? Offhand::LeftHandFire : static_cast<Offhand>(value);
+}
+
+/// Whether stock dual wield input should fire the left gun in Fine Aim.
+/// <remarks>Weapon class 2 is the scoped class whose Fire Right enters Fine Aim.</remarks>
+constexpr bool OpenLeftHand(unsigned mode, bool fineAim, bool signature, unsigned rightClass)
+{
+    return DualWield(mode) && fineAim && !signature && rightClass != 2;
+}
 
 struct OffhandInput {
     const void* owner{};

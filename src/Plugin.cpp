@@ -17,6 +17,7 @@
 namespace {
 constexpr DWORD preferredBase = 0x400000;
 constexpr DWORD inputSite = 0x5DD24D, grenadeInput = 0x6322D0, actionRead = 0x984140;
+constexpr DWORD weaponInputSite = 0x5DD244, weaponInput = 0x75EAD0, fineAimFlag = 0x14;
 constexpr DWORD velocitySite = 0x606854, grenadeTable = 0xEB439C;
 constexpr DWORD prepareGrenade = 0x5C4190, releaseGrenade = 0x5CC630, launchSite = 0x5CC964;
 constexpr DWORD nativeLaunch = 0x606350, setGrenadeFrame = 0x747480;
@@ -45,7 +46,8 @@ jc2::LiveSettings liveSettings{"jc2.cut-content-combat"};
 
 /// The saved feature choices, before compatibility checks.
 struct Settings {
-    bool signatureGrenade{}, requireFineAim{}, muzzleLaunch{}, offhandLaunch{};
+    bool signatureGrenade{}, requireFineAim{}, muzzleLaunch{};
+    combat::Offhand offhand{};
     bool militaryKick{}, runningKick{}, fighterPursuit{}, aerialCombat{}, mountedDetach{};
 };
 Settings settings;
@@ -54,7 +56,7 @@ unsigned installedFeatures = ~0u;
 // The features active for the current gameplay session. Written only while the hooks are removed.
 std::atomic<bool> requireFineAim{true};
 std::atomic<bool> muzzleLaunch{};
-std::atomic<bool> offhandLaunch{};
+std::atomic<bool> offhandLaunch{}, dualOffhand{}, leftHandFire{};
 std::atomic<bool> signatureGrenade{true};
 std::atomic<bool> militaryKick{}, runningKick{}, fighterPursuit{};
 std::atomic<bool> aerialCombat{};
@@ -67,6 +69,7 @@ std::mutex requestMutex;
 combat::LaunchRequest request;
 thread_local combat::SuppressedThrow suppressed;
 thread_local combat::OffhandInput offhandInput;
+thread_local bool leftHandOpen{};
 thread_local const BYTE* launchedGrenade{};
 thread_local const combat::MuzzleFrame* muzzleFrame{};
 
@@ -528,6 +531,19 @@ bool IsWeaponType(const BYTE* weapon, const char* name)
     return type != ~0u && Read<unsigned>(definition, 0) == type;
 }
 
+/// The dual-wielded Signature Gun, left hand first.
+const BYTE* DualSignature(const BYTE* owner)
+{
+    const auto* inventory = Read<const BYTE*>(owner, 0x484);
+    if (!inventory || Read<const BYTE*>(inventory, 0) != At(inventoryTable) ||
+        Read<const BYTE*>(inventory, 0xC8) != owner || Read<unsigned>(inventory, 0xE4) ||
+        !combat::DualWield(Read<unsigned>(inventory, 0x64)))
+        return nullptr;
+    const auto* left = Read<const BYTE*>(inventory, 0x3C);
+    const auto* right = Read<const BYTE*>(inventory, 0x44);
+    return IsWeaponType(left, "Signature Gun") ? left : IsWeaponType(right, "Signature Gun") ? right : nullptr;
+}
+
 bool TryDetachMountGun(BYTE* action, const BYTE* actorRef, const BYTE* mountRef)
 {
     __try
@@ -671,7 +687,8 @@ bool LaunchFromWeapon(const BYTE* owner, const BYTE* weapon)
     return true;
 }
 
-void ObserveOffhand(const BYTE* owner, BYTE* input, const BYTE* player, unsigned observedGeneration)
+void ObserveOffhand(const BYTE* controller, const BYTE* owner, BYTE* input, const BYTE* player,
+    unsigned observedGeneration)
 {
     using ReadAction = BYTE*(__thiscall*)(BYTE*, unsigned);
     const auto read = reinterpret_cast<ReadAction>(At(actionRead));
@@ -682,15 +699,18 @@ void ObserveOffhand(const BYTE* owner, BYTE* input, const BYTE* player, unsigned
     if (!offhandInput.Pressed(input, observedGeneration, phase(fireLeft), phase(fireRight), phase(throwGrenade)))
         return;
     const auto aimMode = Read<unsigned>(player, 0x300);
-    if (aimMode < 1 || aimMode > 3)
-        return;
-    const auto* weapon = SingleWeapon(owner, true);
+    const auto* weapon = aimMode >= 1 && aimMode <= 3 ? SingleWeapon(owner, true) : nullptr;
+    // Stock dual wield input skips the left gun while this controller flag marks Fine Aim.
+    const bool dual = !weapon && dualOffhand && controller[fineAimFlag];
+    if (dual)
+        weapon = DualSignature(owner);
     if (IsWeaponType(weapon, "Signature Gun") && active.load() && generation.load() == observedGeneration &&
         LaunchFromWeapon(owner, weapon))
-        pluginLog.Write("Launched a grenade using the Signature Gun's Fire Left binding.");
+        pluginLog.Write(dual ? "Launched a grenade from the dual-wielded Signature Gun using Fire Left." :
+            "Launched a grenade using the Signature Gun's Fire Left binding.");
 }
 
-BYTE* ObserveInput(const BYTE* owner, BYTE* input)
+BYTE* ObserveInput(const BYTE* controller, const BYTE* owner, BYTE* input)
 {
     const auto observedGeneration = generation.load();
     __try
@@ -700,7 +720,7 @@ BYTE* ObserveInput(const BYTE* owner, BYTE* input)
             return nullptr;
         if (offhandLaunch)
         {
-            ObserveOffhand(owner, input, player, observedGeneration);
+            ObserveOffhand(controller, owner, input, player, observedGeneration);
             return nullptr;
         }
         using ReadAction = BYTE*(__thiscall*)(BYTE*, unsigned);
@@ -763,8 +783,64 @@ void NativeInput(BYTE* controller, const BYTE* owner, BYTE* input, BYTE* suppres
 void __fastcall GrenadeInput(BYTE* controller, void*, const BYTE* owner, BYTE* input)
 {
     const jc2::HandlerScope handler("CutContentCombat::GrenadeInput");
-    auto* suppress = active.load() ? ObserveInput(owner, input) : nullptr;
+    auto* suppress = active.load() ? ObserveInput(controller, owner, input) : nullptr;
     NativeInput(controller, owner, input, suppress);
+}
+
+bool LeftHandOpen(const BYTE* controller, const BYTE* owner)
+{
+    __try
+    {
+        if (!active.load() || !controller[fineAimFlag] || !LocalPlayer(owner) || !jc2::ReadGameplayState(game).Active())
+            return false;
+        const auto* inventory = Read<const BYTE*>(owner, 0x484);
+        if (!inventory || Read<const BYTE*>(inventory, 0) != At(inventoryTable) ||
+            Read<const BYTE*>(inventory, 0xC8) != owner || !Read<const BYTE*>(inventory, 0x3C))
+            return false;
+        const auto* right = Read<const BYTE*>(inventory, 0x44);
+        const auto* definition = right && Read<const BYTE*>(right, 0) == At(weaponTable) ?
+            Read<const BYTE*>(right, 0x224) : nullptr;
+        return definition && combat::OpenLeftHand(Read<unsigned>(inventory, 0x64), true,
+            DualSignature(owner) != nullptr, Read<unsigned>(definition, 0x1B8));
+    }
+    __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION || GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
+        EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
+    {
+        pluginLog.Write("Could not read the dual wield Fine Aim state.");
+        return false;
+    }
+}
+
+void NativeWeaponInput(BYTE* controller, const BYTE* owner, BYTE* input, unsigned action, unsigned hold, bool open)
+{
+    using Update = void(__thiscall*)(BYTE*, const BYTE*, BYTE*, unsigned, unsigned);
+    const auto update = reinterpret_cast<Update>(At(weaponInput));
+    if (!open)
+    {
+        update(controller, owner, input, action, hold);
+        return;
+    }
+    const auto flag = controller[fineAimFlag];
+    controller[fineAimFlag] = 0;
+    __try
+    {
+        update(controller, owner, input, action, hold);
+    }
+    __finally
+    {
+        controller[fineAimFlag] = flag;
+    }
+}
+
+/// Runs stock on-foot fire input with the left gun's Fine Aim gate open while dual wielding.
+void __fastcall WeaponInput(BYTE* controller, void*, const BYTE* owner, BYTE* input, unsigned action, unsigned hold)
+{
+    const jc2::HandlerScope handler("CutContentCombat::WeaponInput");
+    const bool open = LeftHandOpen(controller, owner);
+    if (open != std::exchange(leftHandOpen, open))
+        pluginLog.Write(open ? "Opened Fire Left for the left gun in Fine Aim while dual wielding." :
+            "Closed Fire Left for the left gun.");
+    NativeWeaponInput(controller, owner, input, action, hold, open);
 }
 
 void __fastcall PositionGrenade(BYTE* grenade, void*, const combat::Velocity* target)
@@ -929,7 +1005,8 @@ bool SetHooks(bool enable)
         {planeUpdate, aerialCombat ? reinterpret_cast<const void*>(&PlaneUpdate) : nullptr, 0xE9,
             {planeStart[0], planeStart[1], planeStart[2], planeStart[3], planeStart[4], planeStart[5]}, 6},
         {combat::mountExitSite, mountedDetach ? reinterpret_cast<const void*>(&MountedExit) : nullptr, 0xE9,
-            combat::mountExitLoad, combat::mountExitLoad.size()}
+            combat::mountExitLoad, combat::mountExitLoad.size()},
+        {weaponInputSite, leftHandFire ? reinterpret_cast<const void*>(&WeaponInput) : nullptr, 0xE8, {0xE8}, 5}
     };
     const DWORD relative = grenadeInput - inputSite - 5;
     std::memcpy(patches[0].expected.data() + 1, &relative, sizeof(relative));
@@ -937,6 +1014,8 @@ bool SetHooks(bool enable)
     std::memcpy(patches[2].expected.data() + 1, &releaseRelative, sizeof(releaseRelative));
     const DWORD attackRelative = attackTail - attackSite - 5;
     std::memcpy(patches[3].expected.data() + 1, &attackRelative, sizeof(attackRelative));
+    const DWORD weaponRelative = weaponInput - weaponInputSite - 5;
+    std::memcpy(patches[6].expected.data() + 1, &weaponRelative, sizeof(weaponRelative));
     jc2::HookTiming timing;
     return jc2::WriteGameplayPatches(game, patches, enable, timing);
 }
@@ -954,8 +1033,10 @@ void Refresh()
     Settings next;
     next.signatureGrenade = read(L"SignatureGrenadeThrow", 1);
     next.requireFineAim = read(L"RequireFineAim", 1);
-    next.offhandLaunch = next.signatureGrenade && read(L"OffhandLaunch", 1);
-    next.muzzleLaunch = next.signatureGrenade && (next.offhandLaunch || read(L"MuzzleLaunch", 0));
+    next.offhand = next.signatureGrenade ?
+        combat::ReadOffhand(GetPrivateProfileIntW(L"General", L"OffhandLaunch", 1, ini.c_str())) :
+        combat::Offhand::Disabled;
+    next.muzzleLaunch = next.signatureGrenade && (next.offhand != combat::Offhand::Disabled || read(L"MuzzleLaunch", 0));
     next.runningKick = read(L"RunningKick", 1);
     next.militaryKick = read(L"MilitaryKick", 1) || next.runningKick;
     next.fighterPursuit = read(L"FighterPursuit", 1);
@@ -966,7 +1047,7 @@ void Refresh()
     char line[256];
     std::snprintf(line, sizeof(line), "Applied saved settings: grenade %d, fine aim %d, muzzle launch %d, offhand launch %d, "
         "military kick %d, running kick %d, aerial combat %d, fighter pursuit %d, mounted detach %d.",
-        next.signatureGrenade, next.requireFineAim, next.muzzleLaunch, next.offhandLaunch, next.militaryKick,
+        next.signatureGrenade, next.requireFineAim, next.muzzleLaunch, static_cast<int>(next.offhand), next.militaryKick,
         next.runningKick, next.aerialCombat, next.fighterPursuit, next.mountedDetach);
     pluginLog.Write(line);
 }
@@ -999,17 +1080,19 @@ void SelectFeatures()
     const bool grenade = wanted.signatureGrenade && GrenadeCompatible();
     signatureGrenade = grenade;
     requireFineAim = wanted.requireFineAim;
-    offhandLaunch = grenade && wanted.offhandLaunch && OffhandCompatible();
+    offhandLaunch = grenade && wanted.offhand != combat::Offhand::Disabled && OffhandCompatible();
     muzzleLaunch = grenade && wanted.muzzleLaunch && MuzzleCompatible();
     if (offhandLaunch && !muzzleLaunch)
         offhandLaunch = false;
+    dualOffhand = offhandLaunch && wanted.offhand >= combat::Offhand::DualWield;
+    leftHandFire = offhandLaunch && wanted.offhand == combat::Offhand::LeftHandFire;
     militaryKick = wanted.militaryKick && shared && KickCompatible();
     runningKick = militaryKick && wanted.runningKick;
     aerialCombat = wanted.aerialCombat && shared && AerialCompatible();
     mountedDetach = wanted.mountedDetach && MountCompatible();
 
     const bool flags[]{signatureGrenade, muzzleLaunch, offhandLaunch, militaryKick, runningKick, aerialCombat,
-        fighterPursuit, mountedDetach};
+        fighterPursuit, mountedDetach, dualOffhand, leftHandFire};
     unsigned features = 0;
     for (size_t i = 0; i < ARRAYSIZE(flags); ++i)
         features |= static_cast<unsigned>(flags[i]) << i;
@@ -1017,7 +1100,9 @@ void SelectFeatures()
         return;
     installedFeatures = features;
     if (signatureGrenade)
-        pluginLog.Write(offhandLaunch ? "Installed Offhand Grenade Launch." :
+        pluginLog.Write(leftHandFire ? "Installed Offhand Grenade Launch with dual wield Left Hand Fire." :
+            dualOffhand ? "Installed Offhand Grenade Launch with dual wield." :
+            offhandLaunch ? "Installed Offhand Grenade Launch." :
             muzzleLaunch ? "Installed Signature Grenade Launch." : "Installed Signature Grenade Throw.");
     else if (wanted.signatureGrenade)
         pluginLog.Write("Signature Grenade code does not match stock. Kept the stock grenade.");

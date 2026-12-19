@@ -6,6 +6,8 @@ Fine Aim Throws uses Rico's retail throw animation. Muzzle Launch Preview releas
 
 Offhand Grenade Launch uses Fire Left in Fine Aim with the Signature Gun drawn alone in either one-handed slot and fragmentation grenades selected. Fire Right shoots the pistol. Throw Explosives uses the regular grenade throw.
 
+Dual Wield extends the launch to the Signature Gun in either hand while dual wielding. Stock Fine Aim ignores Fire Left with two pistols. Left Hand Fire also lets Fire Left shoot the left gun in Fine Aim when neither hand holds the Signature Gun.
+
 Military Kick Preview lets hostile military actors in the stock Attack routine try a kick at Rico in close quarters. The preview requests a retail animation state, then checks range, facing and obstruction before applying damage. The retail event track supplies a swish at 0.25 seconds. The mod supplies the hit at that point.
 
 Armed Fighter Passes is a preview for hostile military pilots already flying armed planes. They can pursue Rico's plane or helicopter in free roam and fire their primary mount on a clear, aligned pass. The preview adds pursuit steering to the retail flight controller and uses the plane's existing weapons.

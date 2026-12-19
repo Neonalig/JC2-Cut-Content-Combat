@@ -10,7 +10,9 @@ Choose **Fine Aim Throws** to use the faster throw only in Fine Aim. Choose **Mu
 
 Choose **Offhand Grenade Launch** or set `OffhandLaunch=1` to use Fire Left for the muzzle launch. Bind Fire Left separately from Fire Right and Throw Explosives. The feature works in Fine Aim with the Signature Gun drawn by itself and fragmentation grenades selected. Fire Right still shoots the pistol, while Throw Explosives uses the stock throw.
 
-Use the game's Throw Explosives binding with fragmentation grenades selected. The grenade keeps the stock fuse and ammunition. The throw options use Rico's stock throw animation. Triggered explosives and dual wield use their stock controls.
+Set `OffhandLaunch=2` (**Dual Wield**) to also launch from the Signature Gun in either hand while dual wielding in Fine Aim. Set `OffhandLaunch=3` (**Left Hand Fire**) to also let Fire Left shoot the left gun in Fine Aim with any other pistol pair. Stock Fine Aim fires only the right gun.
+
+Use the game's Throw Explosives binding with fragmentation grenades selected. The grenade keeps the stock fuse and ammunition. The throw options use Rico's stock throw animation. Triggered explosives use their stock controls. Dual wield keeps stock controls unless Offhand Launch is set to Dual Wield or Left Hand Fire.
 
 For manual installation, place `JC2CutContentCombat.asi` and `JC2CutContentCombat.ini` next to `JustCause2.exe`. Set `OffhandLaunch=0` before switching to a different throw mode. Use `MuzzleLaunch=1` to enable the muzzle preview, `SignatureGrenadeThrow=0` to disable the feature, or `RequireFineAim=0` to also use the equipped mode from the hip. Changes apply when you resume.
 
@@ -48,6 +50,14 @@ Choose **Detach Machine Gun** or set `MountedDetach=1` to take a vehicle turret 
 2. Repeat with the Signature Gun in the other one-handed inventory slot. Fire Right should still shoot a bullet. Throw Explosives should still throw a grenade by hand.
 3. Test Fire Left from the hip, with another pistol drawn, with another weapon and with triggered explosives selected. Check the stock controls in each case.
 4. Test Fire Left and Fire Right in dual wield. Both should fire their regular weapons. Check `JC2CutContentCombat.log` for the offhand launch result while using the Signature Gun by itself.
+
+## Dual wield checks
+
+1. Set Offhand Launch to Dual Wield and `Logging=1`. Dual wield the Signature Gun with another pistol and select fragmentation grenades.
+2. Enter Fine Aim and press Fire Left. Check for one grenade from the Signature Gun muzzle and "dual-wielded Signature Gun" in the log. Fire Right should still shoot the right gun.
+3. Swap the Signature Gun to the other hand and repeat. Outside Fine Aim, check Fire Left and Fire Right shoot both guns as before.
+4. Set Offhand Launch to Left Hand Fire and resume. Dual wield two other pistols, enter Fine Aim and press Fire Left. Check the left gun fires, where its shots land and that the log shows "Opened Fire Left for the left gun".
+5. Repeat step 4 with an automatic pistol held down, then with the Signature Gun in one hand. The Signature Gun pair should launch a grenade instead.
 
 ## Military kick checks
 
