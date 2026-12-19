@@ -10,6 +10,7 @@
 #include "JC2Logging.h"
 #include "JC2Startup.h"
 #include <atomic>
+#include <cstdio>
 #include <filesystem>
 #include <mutex>
 
@@ -38,14 +39,26 @@ constexpr DWORD weaponTypeLookup = 0x4FFEA0, weaponRegistry = 0x11917F4, playerM
 constexpr DWORD actionNames = 0x1071DE8, activeGunSlot = 0x7B6F20, secondaryGunRef = 0x51D0B0;
 constexpr unsigned fireLeft = 12, fireRight = 13, throwGrenade = 15;
 BYTE* game{};
-wchar_t logPath[MAX_PATH]{};
-bool requireFineAim = true;
-bool muzzleLaunch = false;
-bool offhandLaunch = false;
-bool signatureGrenade = true;
-bool militaryKick = false, runningKick = false, fighterPursuit = false;
-bool aerialCombat = false;
-bool mountedDetach = false;
+jc2::logging::Live pluginLog;
+std::filesystem::path root;
+jc2::LiveSettings liveSettings{"jc2.cut-content-combat"};
+
+/// The saved feature choices, before compatibility checks.
+struct Settings {
+    bool signatureGrenade{}, requireFineAim{}, muzzleLaunch{}, offhandLaunch{};
+    bool militaryKick{}, runningKick{}, fighterPursuit{}, aerialCombat{}, mountedDetach{};
+};
+Settings settings;
+unsigned installedFeatures = ~0u;
+
+// The features active for the current gameplay session. Written only while the hooks are removed.
+std::atomic<bool> requireFineAim{true};
+std::atomic<bool> muzzleLaunch{};
+std::atomic<bool> offhandLaunch{};
+std::atomic<bool> signatureGrenade{true};
+std::atomic<bool> militaryKick{}, runningKick{}, fighterPursuit{};
+std::atomic<bool> aerialCombat{};
+std::atomic<bool> mountedDetach{};
 BYTE* resumePlaneUpdate{};
 BYTE* resumeMountExit{};
 std::atomic<bool> active{};
@@ -229,7 +242,7 @@ void ApplyKick(const BYTE* actor, const BYTE* victim)
     using Damage = float(__thiscall*)(const BYTE*, float, int, int, int);
     const float applied = reinterpret_cast<Damage>(At(damageCharacter))(victim, maximum * 0.08f, 5, -1, 1);
     if (applied > 0)
-        jc2::logging::Write(logPath, "A military kick hit Rico.");
+        pluginLog.Write("A military kick hit Rico.");
 }
 
 bool RunningApproach(const BYTE* actor, const BYTE* victim, DWORD now)
@@ -268,7 +281,7 @@ void UpdateKick(const BYTE* action)
         const auto now = GetTickCount();
         const auto progress = ObserveKick(action, actor, victim, now);
         if (progress == combat::KickProgress::MissingAnimation)
-            jc2::logging::Write(logPath, "The military kick request did not enter a kick state.");
+            pluginLog.Write("The military kick request did not enter a kick state.");
         const bool inReach = KickReach(actor, victim);
         if (progress == combat::KickProgress::Contact)
         {
@@ -290,7 +303,7 @@ void UpdateKick(const BYTE* action)
         using RequestAction = bool(__thiscall*)(const BYTE*, const unsigned*, unsigned);
         const bool accepted = reinterpret_cast<RequestAction>(At(requestAction))(actor,
             reinterpret_cast<const unsigned*>(At(kickAction)), locomotionLayer);
-        jc2::logging::Write(logPath, accepted ? "The military actor accepted the close combat kick request." :
+        pluginLog.Write(accepted ? "The military actor accepted the close combat kick request." :
             "The military actor rejected the close combat kick request.");
         if (!accepted)
             StopKick(actor);
@@ -298,7 +311,7 @@ void UpdateKick(const BYTE* action)
     __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION || GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
         EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
     {
-        jc2::logging::Write(logPath, "Could not read the military close combat state.");
+        pluginLog.Write("Could not read the military close combat state.");
     }
 }
 
@@ -376,7 +389,7 @@ void FireAtAircraft(BYTE* controller, combat::Velocity origin, combat::Velocity 
     const FireEvent event{target, static_cast<float>(Read<int>(controller, 0xC))};
     using Dispatch = void(__thiscall*)(BYTE*, const FireEvent*);
     reinterpret_cast<Dispatch>(At(dispatchEvent))(controller + 0x10, &event);
-    jc2::logging::Write(logPath, "A military fighter fired its primary mount during an attack pass.");
+    pluginLog.Write("A military fighter fired its primary mount during an attack pass.");
 }
 
 combat::FighterPass PlanAirCombat(BYTE* controller, const BYTE* characterRef, BYTE* input, PlaneAxes& axes)
@@ -556,14 +569,14 @@ bool TryDetachMountGun(BYTE* action, const BYTE* actorRef, const BYTE* mountRef)
         reinterpret_cast<Transfer>(At(transferMountGun))(action, ownerRef, mountRef);
         const bool carried = Read<const BYTE*>(inventory, 0x5C) == weapon &&
             Read<const BYTE*>(weapon, 0x94) == actor && !Read<const BYTE*>(mount, 0x200);
-        jc2::logging::Write(logPath, carried ? "Detached the vehicle's mounted machine gun." :
+        pluginLog.Write(carried ? "Detached the vehicle's mounted machine gun." :
             "The vehicle's native mounted machine gun transfer did not complete.");
         return carried;
     }
     __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION || GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
         EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
     {
-        jc2::logging::Write(logPath, "Could not complete the mounted machine gun transfer.");
+        pluginLog.Write("Could not complete the mounted machine gun transfer.");
         return false;
     }
 }
@@ -634,7 +647,7 @@ bool LaunchFromWeapon(const BYTE* owner, const BYTE* weapon)
     auto frame = Read<combat::MuzzleFrame>(weapon, 0x124);
     if (!frame.Near(Read<combat::Velocity>(owner, 0x18C)))
     {
-        jc2::logging::Write(logPath, offhandLaunch ? "Offhand launch skipped because the muzzle frame was unavailable." :
+        pluginLog.Write(offhandLaunch ? "Offhand launch skipped because the muzzle frame was unavailable." :
             "Signature Grenade used a hand throw because the muzzle frame was unavailable.");
         return false;
     }
@@ -674,7 +687,7 @@ void ObserveOffhand(const BYTE* owner, BYTE* input, const BYTE* player, unsigned
     const auto* weapon = SingleWeapon(owner, true);
     if (IsWeaponType(weapon, "Signature Gun") && active.load() && generation.load() == observedGeneration &&
         LaunchFromWeapon(owner, weapon))
-        jc2::logging::Write(logPath, "Launched a grenade using the Signature Gun's Fire Left binding.");
+        pluginLog.Write("Launched a grenade using the Signature Gun's Fire Left binding.");
 }
 
 BYTE* ObserveInput(const BYTE* owner, BYTE* input)
@@ -720,7 +733,7 @@ BYTE* ObserveInput(const BYTE* owner, BYTE* input)
     __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION || GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
         EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
     {
-        jc2::logging::Write(logPath, "Could not read the Signature Grenade input state.");
+        pluginLog.Write("Could not read the Signature Grenade input state.");
     }
     return nullptr;
 }
@@ -763,7 +776,7 @@ void __fastcall PositionGrenade(BYTE* grenade, void*, const combat::Velocity* ta
         {
             using SetFrame = void(__thiscall*)(BYTE*, const combat::MuzzleFrame*);
             reinterpret_cast<SetFrame>(At(setGrenadeFrame))(grenade + 4, muzzleFrame);
-            jc2::logging::Write(logPath, "Moved the Signature Gun grenade to the weapon muzzle before release.");
+            pluginLog.Write("Moved the Signature Gun grenade to the weapon muzzle before release.");
         }
     }
     using Launch = void(__thiscall*)(BYTE*, const combat::Velocity*);
@@ -784,12 +797,12 @@ void __cdecl AdjustVelocity(const BYTE* grenade, combat::Velocity* velocity)
         const auto* weapon = SingleWeapon(owner, false);
         if ((launchedGrenade == grenade || ConsumeRequest(owner, weapon)) && active.load() &&
             combat::Accelerate(*velocity))
-            jc2::logging::Write(logPath, "Increased the Signature Gun grenade's launch speed.");
+            pluginLog.Write("Increased the Signature Gun grenade's launch speed.");
     }
     __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION || GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
         EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
     {
-        jc2::logging::Write(logPath, "Could not read the Signature Grenade launch state.");
+        pluginLog.Write("Could not read the Signature Grenade launch state.");
     }
 }
 
@@ -928,26 +941,112 @@ bool SetHooks(bool enable)
     return jc2::WriteGameplayPatches(game, patches, enable, timing);
 }
 
+/// Re-reads the saved settings after a Mods menu save.
+/// <remarks>Game window thread only, while the hooks are removed.</remarks>
+void Refresh()
+{
+    if (!liveSettings.Changed() || root.empty())
+        return;
+    const auto ini = jc2::SettingsFile(root, "jc2.cut-content-combat", L"JC2CutContentCombat.ini");
+    const auto read = [&](const wchar_t* key, int fallback) {
+        return GetPrivateProfileIntW(L"General", key, fallback, ini.c_str()) != 0;
+    };
+    Settings next;
+    next.signatureGrenade = read(L"SignatureGrenadeThrow", 1);
+    next.requireFineAim = read(L"RequireFineAim", 1);
+    next.offhandLaunch = next.signatureGrenade && read(L"OffhandLaunch", 1);
+    next.muzzleLaunch = next.signatureGrenade && (next.offhandLaunch || read(L"MuzzleLaunch", 0));
+    next.runningKick = read(L"RunningKick", 1);
+    next.militaryKick = read(L"MilitaryKick", 1) || next.runningKick;
+    next.fighterPursuit = read(L"FighterPursuit", 1);
+    next.aerialCombat = read(L"AerialCombat", 1) || next.fighterPursuit;
+    next.mountedDetach = read(L"MountedDetach", 1);
+    settings = next;
+    pluginLog.Enable(jc2::logging::Enabled(ini.c_str(), L"General"));
+    char line[256];
+    std::snprintf(line, sizeof(line), "Applied saved settings: grenade %d, fine aim %d, muzzle launch %d, offhand launch %d, "
+        "military kick %d, running kick %d, aerial combat %d, fighter pursuit %d, mounted detach %d.",
+        next.signatureGrenade, next.requireFineAim, next.muzzleLaunch, next.offhandLaunch, next.militaryKick,
+        next.runningKick, next.aerialCombat, next.fighterPursuit, next.mountedDetach);
+    pluginLog.Write(line);
+}
+
+bool MuzzleCompatible()
+{
+    return !std::memcmp(At(prepareGrenade), prepareStart, sizeof(prepareStart)) &&
+        !std::memcmp(At(releaseGrenade), releaseStart, sizeof(releaseStart)) &&
+        !std::memcmp(At(setGrenadeFrame), setFrameStart, sizeof(setFrameStart)) &&
+        !std::memcmp(At(launchSite - sizeof(launchContext)), launchContext, sizeof(launchContext)) &&
+        !std::memcmp(At(canThrow), throwCheckStart, sizeof(throwCheckStart)) &&
+        !std::memcmp(At(aimBlocked), aimCheckStart, sizeof(aimCheckStart));
+}
+
+bool GrenadeCompatible()
+{
+    return !std::memcmp(At(velocitySite - 5), velocityContext, sizeof(velocityContext)) &&
+        !std::memcmp(At(0x82531D), aimModeStore, sizeof(aimModeStore)) &&
+        !std::memcmp(At(weaponTypeLookup), typeStart, sizeof(typeStart)) &&
+        !std::memcmp(At(0x76F9B0), typeGetter, sizeof(typeGetter)) &&
+        !std::memcmp(At(inputSite - 4), inputContext, sizeof(inputContext));
+}
+
+/// Sets the active features from the saved settings, dropping any whose stock code does not match.
+void SelectFeatures()
+{
+    const auto& wanted = settings;
+    const bool shared = (wanted.militaryKick || wanted.aerialCombat) && TerrainCompatible() && FactionCompatible();
+    fighterPursuit = wanted.fighterPursuit;
+    const bool grenade = wanted.signatureGrenade && GrenadeCompatible();
+    signatureGrenade = grenade;
+    requireFineAim = wanted.requireFineAim;
+    offhandLaunch = grenade && wanted.offhandLaunch && OffhandCompatible();
+    muzzleLaunch = grenade && wanted.muzzleLaunch && MuzzleCompatible();
+    if (offhandLaunch && !muzzleLaunch)
+        offhandLaunch = false;
+    militaryKick = wanted.militaryKick && shared && KickCompatible();
+    runningKick = militaryKick && wanted.runningKick;
+    aerialCombat = wanted.aerialCombat && shared && AerialCompatible();
+    mountedDetach = wanted.mountedDetach && MountCompatible();
+
+    const bool flags[]{signatureGrenade, muzzleLaunch, offhandLaunch, militaryKick, runningKick, aerialCombat,
+        fighterPursuit, mountedDetach};
+    unsigned features = 0;
+    for (size_t i = 0; i < ARRAYSIZE(flags); ++i)
+        features |= static_cast<unsigned>(flags[i]) << i;
+    if (features == installedFeatures)
+        return;
+    installedFeatures = features;
+    if (signatureGrenade)
+        pluginLog.Write(offhandLaunch ? "Installed Offhand Grenade Launch." :
+            muzzleLaunch ? "Installed Signature Grenade Launch." : "Installed Signature Grenade Throw.");
+    else if (wanted.signatureGrenade)
+        pluginLog.Write("Signature Grenade code does not match stock. Kept the stock grenade.");
+    if (militaryKick)
+        pluginLog.Write(runningKick ? "Installed running and standing kicks." : "Installed Military Kick Preview.");
+    else if (wanted.militaryKick)
+        pluginLog.Write("Military kick code does not match stock. Kept stock melee.");
+    if (aerialCombat)
+        pluginLog.Write(fighterPursuit ? "Installed extended fighter pursuit." : "Installed Armed Fighter Passes.");
+    else if (wanted.aerialCombat)
+        pluginLog.Write("Fighter code does not match stock. Kept stock fighters.");
+    if (mountedDetach)
+        pluginLog.Write("Installed Mounted Machine Gun Detach.");
+    else if (wanted.mountedDetach)
+        pluginLog.Write("Mounted gun code does not match stock. Kept stock mounted guns.");
+}
+
+bool AnyPatch()
+{
+    return signatureGrenade || muzzleLaunch || militaryKick || aerialCombat || mountedDetach;
+}
+
 bool Install()
 {
-    if (active.load() || ((militaryKick || aerialCombat) && (!TerrainCompatible() || !FactionCompatible())) ||
-        (militaryKick && !KickCompatible()) || (aerialCombat && !AerialCompatible()) ||
-        (mountedDetach && !MountCompatible()) || (offhandLaunch && !OffhandCompatible()))
+    if (active.load())
         return false;
-    if (muzzleLaunch && (std::memcmp(At(prepareGrenade), prepareStart, sizeof(prepareStart)) ||
-        std::memcmp(At(releaseGrenade), releaseStart, sizeof(releaseStart)) ||
-        std::memcmp(At(setGrenadeFrame), setFrameStart, sizeof(setFrameStart)) ||
-        std::memcmp(At(launchSite - sizeof(launchContext)), launchContext, sizeof(launchContext)) ||
-        std::memcmp(At(canThrow), throwCheckStart, sizeof(throwCheckStart)) ||
-        std::memcmp(At(aimBlocked), aimCheckStart, sizeof(aimCheckStart))))
-        return false;
-    if (signatureGrenade && (std::memcmp(At(velocitySite - 5), velocityContext, sizeof(velocityContext)) ||
-        std::memcmp(At(0x82531D), aimModeStore, sizeof(aimModeStore)) ||
-        std::memcmp(At(weaponTypeLookup), typeStart, sizeof(typeStart)) ||
-        std::memcmp(At(0x76F9B0), typeGetter, sizeof(typeGetter)) ||
-        std::memcmp(At(inputSite - 4), inputContext, sizeof(inputContext))))
-        return false;
-    if (!SetHooks(true))
+    Refresh();
+    SelectFeatures();
+    if (AnyPatch() && !SetHooks(true))
         return false;
     active.store(true);
     return true;
@@ -967,32 +1066,18 @@ bool Suspend()
         approaches = {};
     }
     lastBurst.store(0);
-    return wasActive && SetHooks(false);
+    return wasActive && (!AnyPatch() || SetHooks(false));
 }
 
 bool Start()
 {
     if (!Install())
     {
-        jc2::logging::Write(logPath, "Combat hooks do not match stock code.");
+        pluginLog.Write("Combat hooks do not match stock code.");
         return false;
     }
-    if (jc2::WatchGameplay("CutContentCombat::Gameplay", Suspend, Install, logPath))
-    {
-        if (signatureGrenade)
-        {
-            const auto* feature = offhandLaunch ? "Installed Offhand Grenade Launch." :
-                muzzleLaunch ? "Installed Signature Grenade Launch." : "Installed Signature Grenade Throw.";
-            jc2::logging::Write(logPath, feature);
-        }
-        if (militaryKick)
-            jc2::logging::Write(logPath, runningKick ? "Installed running and standing kicks." : "Installed Military Kick Preview.");
-        if (aerialCombat)
-            jc2::logging::Write(logPath, fighterPursuit ? "Installed extended fighter pursuit." : "Installed Armed Fighter Passes.");
-        if (mountedDetach)
-            jc2::logging::Write(logPath, "Installed Mounted Machine Gun Detach.");
+    if (jc2::WatchGameplay("CutContentCombat::Gameplay", Suspend, Install, pluginLog.Enabled() ? pluginLog.Path() : nullptr))
         return true;
-    }
     Suspend();
     return false;
 }
@@ -1017,35 +1102,16 @@ extern "C" __declspec(dllexport) void __cdecl InitializeASI()
     const DWORD length = GetModuleFileNameW(nullptr, executable, MAX_PATH);
     if (!length || length >= MAX_PATH)
         return;
-    const auto folder = std::filesystem::path(executable).parent_path();
-    const auto ini = jc2::SettingsFile(folder, "jc2.cut-content-combat", L"JC2CutContentCombat.ini");
-    signatureGrenade = GetPrivateProfileIntW(L"General", L"SignatureGrenadeThrow", 1, ini.c_str()) != 0;
-    runningKick = GetPrivateProfileIntW(L"General", L"RunningKick", 1, ini.c_str()) != 0;
-    fighterPursuit = GetPrivateProfileIntW(L"General", L"FighterPursuit", 1, ini.c_str()) != 0;
-    militaryKick = GetPrivateProfileIntW(L"General", L"MilitaryKick", 1, ini.c_str()) != 0;
-    aerialCombat = GetPrivateProfileIntW(L"General", L"AerialCombat", 1, ini.c_str()) != 0;
-    militaryKick |= runningKick;
-    aerialCombat |= fighterPursuit;
-    mountedDetach = GetPrivateProfileIntW(L"General", L"MountedDetach", 1, ini.c_str()) != 0;
-    const bool enabled = signatureGrenade || militaryKick || aerialCombat || mountedDetach;
-    if (jc2::logging::Enabled(ini.c_str(), L"General"))
-    {
-        wcscpy_s(logPath, (folder / L"JC2CutContentCombat.log").c_str());
-        DeleteFileW(logPath);
-    }
+    root = std::filesystem::path(executable).parent_path();
+    const auto ini = jc2::SettingsFile(root, "jc2.cut-content-combat", L"JC2CutContentCombat.ini");
+    pluginLog.Begin((root / L"JC2CutContentCombat.log").c_str(), jc2::logging::Enabled(ini.c_str(), L"General"));
     game = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
     const bool supported = Supported();
-    if (!supported || !enabled)
-    {
-        jc2::logging::Write(logPath, !supported ? "Cut Content Combat " MOD_VERSION " unsupported executable." :
-            "Cut Content Combat " MOD_VERSION " disabled.");
+    pluginLog.Write(supported ? "Cut Content Combat " MOD_VERSION " loaded." :
+        "Cut Content Combat " MOD_VERSION " unsupported executable.");
+    if (!supported)
         return;
-    }
-    requireFineAim = GetPrivateProfileIntW(L"General", L"RequireFineAim", 1, ini.c_str()) != 0;
-    offhandLaunch = signatureGrenade && GetPrivateProfileIntW(L"General", L"OffhandLaunch", 1, ini.c_str()) != 0;
-    muzzleLaunch = signatureGrenade && (offhandLaunch ||
-        GetPrivateProfileIntW(L"General", L"MuzzleLaunch", 0, ini.c_str()) != 0);
     resumePlaneUpdate = At(planeUpdate + sizeof(planeStart));
     resumeMountExit = At(combat::mountExitSite + combat::mountExitLoad.size() + sizeof(mountExitCall));
-    jc2::QueueStartup("CutContentCombat::Install", Start, logPath);
+    jc2::QueueStartup("CutContentCombat::Install", Start, pluginLog.Enabled() ? pluginLog.Path() : nullptr);
 }

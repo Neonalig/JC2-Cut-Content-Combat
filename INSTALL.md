@@ -1,8 +1,8 @@
 # Cut Content Combat
 
-Install Asset Composition 0.9.2 or later. Open **Mods** in the main or pause menu, choose this mod, accept changes and restart JC2. For manual installation, extract the game files beside JustCause2.exe, skipping the fomod folder. Settings are saved per profile.
+Install Asset Composition 0.11.0 or later. Open **Mods** in the main or pause menu, choose this mod and change settings. Changes apply when you resume. For manual installation, extract the game files beside JustCause2.exe, skipping the fomod folder. Settings are saved per profile.
 
-Install through Vortex and deploy on Steam Just Cause 2 with JC2 Asset Composition 0.9.2 or later and an ASI loader. The weapon options require the Signature Gun DLC.
+Install through Vortex and deploy on Steam Just Cause 2 with JC2 Asset Composition 0.11.0 or later and an ASI loader. The weapon options require the Signature Gun DLC.
 
 The installer preselects Offhand Grenade Launch, Detach Machine Gun, Running Kicks and Fighter Pursuit.
 
@@ -12,7 +12,7 @@ Choose **Offhand Grenade Launch** or set `OffhandLaunch=1` to use Fire Left for 
 
 Use the game's Throw Explosives binding with fragmentation grenades selected. The grenade keeps the stock fuse and ammunition. The throw options use Rico's stock throw animation. Triggered explosives and dual wield use their stock controls.
 
-For manual installation, place `JC2CutContentCombat.asi` and `JC2CutContentCombat.ini` next to `JustCause2.exe`. Set `OffhandLaunch=0` before switching to a different throw mode. Use `MuzzleLaunch=1` to enable the muzzle preview, `SignatureGrenadeThrow=0` to disable the feature, or `RequireFineAim=0` to also use the equipped mode from the hip. Restart the game after changing settings.
+For manual installation, place `JC2CutContentCombat.asi` and `JC2CutContentCombat.ini` next to `JustCause2.exe`. Set `OffhandLaunch=0` before switching to a different throw mode. Use `MuzzleLaunch=1` to enable the muzzle preview, `SignatureGrenadeThrow=0` to disable the feature, or `RequireFineAim=0` to also use the equipped mode from the hip. Changes apply when you resume.
 
 Choose **Military Kick Preview** or set `MilitaryKick=1` to let hostile military NPCs try the original close combat kick. The attack needs a clear path and an active kick animation to deal damage.
 
@@ -27,6 +27,13 @@ Choose **Detach Machine Gun** or set `MountedDetach=1` to take a vehicle turret 
 3. Repeat with the Signature Gun in the other one-handed slot. Verify that dual wield still fires both guns and that a different pistol, a rifle and triggered explosives behave normally.
 4. Pause during a throw and resume. Check that the next hip throw remains stock.
 5. With `Logging=1`, check `JC2CutContentCombat.log` for installation and launch lines.
+
+## Live settings checks
+
+1. From the pause menu, turn off Signature Grenade Throw and resume. Check the log for "Applied saved settings" and that the next throw is stock.
+2. Turn on Signature Grenade Throw and Offhand Launch and resume. Check that Fire Left launches a grenade from the muzzle without a restart.
+3. Set Mounted Machine Gun to Fixed Machine Guns and resume. Hold Left Ctrl on a turret exit and check Rico leaves the gun behind. Set it back to Detach Machine Gun and check the gun comes with him.
+4. Turn off every option and resume, then turn Military Kick back on and resume. Check the log shows "Installed Military Kick Preview."
 
 ## Muzzle launch checks
 
