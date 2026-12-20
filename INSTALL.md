@@ -2,7 +2,7 @@
 
 Install Asset Composition 0.11.0 or later. Open **Mods** in the main or pause menu, choose this mod and change settings. Changes apply when you resume. For manual installation, extract the game files beside JustCause2.exe, skipping the fomod folder. Settings are saved per profile.
 
-Install through Vortex and deploy on Steam Just Cause 2 with JC2 Asset Composition 0.11.0 or later and an ASI loader. The weapon options require the Signature Gun DLC.
+Install through Vortex and deploy on Steam Just Cause 2 with Asset Composition 0.11.0 or later and an ASI loader. The weapon options require the Signature Gun DLC.
 
 The installer preselects Offhand Grenade Launch, Detach Machine Gun, Running Kicks and Fighter Pursuit.
 
@@ -14,7 +14,7 @@ Set `OffhandLaunch=2` (**Dual Wield**) to also launch from the Signature Gun in 
 
 Use the game's Throw Explosives binding with fragmentation grenades selected. The grenade keeps the stock fuse and ammunition. The throw options use Rico's stock throw animation. Triggered explosives use their stock controls. Dual wield keeps stock controls unless Offhand Launch is set to Dual Wield or Left Hand Fire.
 
-For manual installation, place `JC2CutContentCombat.asi` and `JC2CutContentCombat.ini` next to `JustCause2.exe`. Set `OffhandLaunch=0` before switching to a different throw mode. Use `MuzzleLaunch=1` to enable the muzzle preview, `SignatureGrenadeThrow=0` to disable the feature, or `RequireFineAim=0` to also use the equipped mode from the hip. Changes apply when you resume.
+For manual installation, place `CutContentCombat.asi` and `JC2CutContentCombat.ini` next to `JustCause2.exe`. Set `OffhandLaunch=0` before switching to a different throw mode. Use `MuzzleLaunch=1` to enable the muzzle preview, `SignatureGrenadeThrow=0` to disable the feature, or `RequireFineAim=0` to also use the equipped mode from the hip. Changes apply when you resume.
 
 Choose **Military Kick Preview** or set `MilitaryKick=1` to let hostile military NPCs try the original close combat kick. The attack needs a clear path and an active kick animation to deal damage.
 
@@ -28,7 +28,7 @@ Choose **Detach Machine Gun** or set `MountedDetach=1` to take a vehicle turret 
 2. Choose an open target and use Throw Explosives from the hip. Enter Fine Aim and throw at the same target. Check for a faster, flatter throw and one grenade consumed each time.
 3. Repeat with the Signature Gun in the other one-handed slot. Verify that dual wield still fires both guns and that a different pistol, a rifle and triggered explosives behave normally.
 4. Pause during a throw and resume. Check that the next hip throw remains stock.
-5. With `Logging=1`, check `JC2CutContentCombat.log` for installation and launch lines. A call site another mod hooked first logs "Call site 0x... already calls ... Chained to it."
+5. With `Logging=1`, check `CutContentCombat.log` for installation and launch lines. A call site another mod hooked first logs "Call site 0x... already calls ... Chained to it."
 
 ## Live settings checks
 
@@ -49,7 +49,7 @@ Choose **Detach Machine Gun** or set `MountedDetach=1` to take a vehicle turret 
 1. Enable Offhand Grenade Launch. In Fine Aim with fragmentation grenades selected, press Fire Left with the Signature Gun drawn by itself. Check for one grenade from the muzzle. Hold Fire Left and check that the gun launches only once.
 2. Repeat with the Signature Gun in the other one-handed inventory slot. Fire Right should still shoot a bullet. Throw Explosives should still throw a grenade by hand.
 3. Test Fire Left from the hip, with another pistol drawn, with another weapon and with triggered explosives selected. Check the stock controls in each case.
-4. Test Fire Left and Fire Right in dual wield. Both should fire their regular weapons. Check `JC2CutContentCombat.log` for the offhand launch result while using the Signature Gun by itself.
+4. Test Fire Left and Fire Right in dual wield. Both should fire their regular weapons. Check `CutContentCombat.log` for the offhand launch result while using the Signature Gun by itself.
 
 ## Dual wield checks
 
@@ -71,14 +71,14 @@ Choose **Detach Machine Gun** or set `MountedDetach=1` to take a vehicle turret 
 1. Enable Armed Fighter Passes and `Logging=1`. In free roam, build military heat near a military airfield and take off in a plane or helicopter.
 2. Find an occupied hostile fighter already airborne. Fly above open terrain and bring the fighter within roughly 400 metres.
 3. Look for the fighter to turn toward Rico and fire on a clear pass. Try flying low or ending the pursuit to check that the fighter returns to its regular flight behavior.
-4. Check `JC2CutContentCombat.log` for installation and the primary weapon dispatch. Include the location, aircraft and log when reporting the result.
+4. Check `CutContentCombat.log` for installation and the primary weapon dispatch. Include the location, aircraft and log when reporting the result.
 
 ## Mounted machine gun checks
 
 1. Enable Detach Machine Gun and `Logging=1`. Find a parked Maddox FVA 45 with a turret in free roam and take the gunner position.
 2. Exit the turret normally while holding Left Ctrl. Keep the key held through the entire exit. Check whether Rico can fire the carried gun and the vehicle turret loses the weapon.
 3. Try dropping the weapon and switching back to the other equipped weapons. With another vehicle, leave the turret without holding Left Ctrl and confirm the turret still fires.
-4. Check `JC2CutContentCombat.log` for the transfer result. Include any hand alignment, firing or re-entry issues with the vehicle name when reporting the preview.
+4. Check `CutContentCombat.log` for the transfer result. Include any hand alignment, firing or re-entry issues with the vehicle name when reporting the preview.
 
 ## Running Kicks and Fighter Pursuit
 

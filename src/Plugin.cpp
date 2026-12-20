@@ -1104,7 +1104,7 @@ extern "C" __declspec(dllexport) void __cdecl InitializeASI()
         return;
     root = std::filesystem::path(executable).parent_path();
     const auto ini = jc2::SettingsFile(root, "jc2.cut-content-combat", L"JC2CutContentCombat.ini");
-    pluginLog.Begin((root / L"JC2CutContentCombat.log").c_str(), jc2::logging::Enabled(ini.c_str(), L"General"));
+    pluginLog.Begin((root / L"CutContentCombat.log").c_str(), jc2::logging::Enabled(ini.c_str(), L"General"));
     game = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
     pluginLog.Write("Cut Content Combat " MOD_VERSION " loaded.");
     resumePlaneUpdate = At(planeUpdate + planeStolen);

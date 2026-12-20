@@ -1,6 +1,6 @@
 {
   "requires": {
-    "JC2 Asset Composition": ">=0.11.0"
+    "Asset Composition": ">=0.27.3"
   },
   "category": "Combat",
   "description": "Try a Signature Gun grenade secondary, detachable vehicle machine guns, military kicks and fixed-wing attack passes. The pistol options require the Signature Gun DLC.",

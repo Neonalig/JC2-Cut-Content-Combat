@@ -4,7 +4,7 @@
   "name": "Cut Content Combat",
   "section": "General",
   "legacy": "JC2CutContentCombat.ini",
-  "asi": "JC2CutContentCombat.asi",
+  "asi": "CutContentCombat.asi",
   "frameworkVersion": "0.11.0",
   "settings": [
     {"key":"SignatureGrenadeThrow","label":"Signature Grenade Throw","default":"1","description":"Requires the Signature Gun DLC, the pistol drawn alone and fragmentation grenades selected.","group":"Weapons","choices":[{"value":"0","label":"Disabled","chip":"Vanilla","description":"Use the normal grenade throw with any weapon."},{"value":"1","label":"Enabled","chip":"Recommended","description":"Enable the faster and flatter Signature Gun grenade throw."}],"apply":"resume"},
