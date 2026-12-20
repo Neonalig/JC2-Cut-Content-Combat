@@ -28,7 +28,7 @@ Choose **Detach Machine Gun** or set `MountedDetach=1` to take a vehicle turret 
 2. Choose an open target and use Throw Explosives from the hip. Enter Fine Aim and throw at the same target. Check for a faster, flatter throw and one grenade consumed each time.
 3. Repeat with the Signature Gun in the other one-handed slot. Verify that dual wield still fires both guns and that a different pistol, a rifle and triggered explosives behave normally.
 4. Pause during a throw and resume. Check that the next hip throw remains stock.
-5. With `Logging=1`, check `JC2CutContentCombat.log` for installation and launch lines.
+5. With `Logging=1`, check `JC2CutContentCombat.log` for installation and launch lines. A call site another mod hooked first logs "Call site 0x... already calls ... Chained to it."
 
 ## Live settings checks
 

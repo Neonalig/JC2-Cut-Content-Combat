@@ -44,7 +44,7 @@ jc2::logging::Live pluginLog;
 std::filesystem::path root;
 jc2::LiveSettings liveSettings{"jc2.cut-content-combat"};
 
-/// The saved feature choices, before compatibility checks.
+/// The saved feature choices.
 struct Settings {
     bool signatureGrenade{}, requireFineAim{}, muzzleLaunch{};
     combat::Offhand offhand{};
@@ -91,6 +91,60 @@ template<class T> T Read(const void* object, DWORD offset)
     T value;
     std::memcpy(&value, static_cast<const BYTE*>(object) + offset, sizeof(value));
     return value;
+}
+
+constexpr unsigned planeStolen = 6, mountExitCallSize = 8;
+
+/// Call, inline jump and replaced store sites, in this order. Redirects follow the active features.
+/// <remarks>Each site's bytes are read when the hooks are written and restored on removal.</remarks>
+jc2::Patch patches[]{
+    {inputSite, nullptr, 0xE8, {}, 5},
+    {velocitySite, nullptr, 0xE8, {}, 5},
+    {launchSite, nullptr, 0xE8, {}, 5},
+    {attackSite, nullptr, 0xE8, {}, 5},
+    {planeUpdate, nullptr, 0xE9, {}, planeStolen},
+    {combat::mountExitSite, nullptr, 0xE9, {}, combat::mountExitLoad.size()},
+    {weaponInputSite, nullptr, 0xE8, {}, 5},
+};
+enum Site { InputSite, VelocitySite, LaunchSite, AttackSite, PlaneSite, MountExitSite, WeaponInputSite };
+/// Stock callee of each hooked CALL site, 0 for the other sites.
+constexpr DWORD stockTarget[]{grenadeInput, 0, nativeLaunch, attackTail, 0, 0, weaponInput};
+static_assert(std::size(stockTarget) == std::size(patches));
+/// Callee each CALL hook forwards to: the stock function, or another mod's hook found at the site.
+BYTE* chained[std::size(patches)]{};
+
+template<class T>
+T Next(Site site)
+{
+    return reinterpret_cast<T>(chained[site] ? chained[site] : At(stockTarget[site]));
+}
+
+/// Captures each redirected site's bytes and points each CALL hook at the callee its site calls now.
+void ChainSites()
+{
+    for (size_t site = 0; site < std::size(patches); ++site)
+    {
+        auto& patch = patches[site];
+        if (!patch.redirect)
+            continue;
+        BYTE* bytes = At(patch.va);
+        LONG displacement{};
+        std::memcpy(&displacement, bytes + 1, sizeof(displacement));
+        BYTE* target = bytes + 5 + displacement;
+        if (bytes[0] == patch.opcode && target == patch.redirect)
+            continue;
+        std::memcpy(patch.expected.data(), bytes, patch.size);
+        if (!stockTarget[site] || bytes[0] != 0xE8)
+            continue;
+        if (target != At(stockTarget[site]) && target != chained[site])
+        {
+            char line[160];
+            std::snprintf(line, sizeof(line), "Call site 0x%06lX already calls %p instead of 0x%06lX. Chained to it.",
+                patch.va, static_cast<const void*>(target), stockTarget[site]);
+            pluginLog.Write(line);
+        }
+        chained[site] = target;
+    }
 }
 
 const BYTE* LocalPlayer(const BYTE* owner)
@@ -322,7 +376,7 @@ void __fastcall AttackTail(const BYTE* action, void*)
 {
     const jc2::HandlerScope handler("CutContentCombat::AttackTail");
     using Tail = void(__thiscall*)(const BYTE*);
-    reinterpret_cast<Tail>(At(attackTail))(action);
+    Next<Tail>(AttackSite)(action);
     if (active.load())
         UpdateKick(action);
 }
@@ -761,7 +815,7 @@ BYTE* ObserveInput(const BYTE* controller, const BYTE* owner, BYTE* input)
 void NativeInput(BYTE* controller, const BYTE* owner, BYTE* input, BYTE* suppress)
 {
     using InputUpdate = void(__thiscall*)(BYTE*, const BYTE*, BYTE*);
-    const auto update = reinterpret_cast<InputUpdate>(At(grenadeInput));
+    const auto update = Next<InputUpdate>(InputSite);
     if (!suppress)
     {
         update(controller, owner, input);
@@ -814,7 +868,7 @@ bool LeftHandOpen(const BYTE* controller, const BYTE* owner)
 void NativeWeaponInput(BYTE* controller, const BYTE* owner, BYTE* input, unsigned action, unsigned hold, bool open)
 {
     using Update = void(__thiscall*)(BYTE*, const BYTE*, BYTE*, unsigned, unsigned);
-    const auto update = reinterpret_cast<Update>(At(weaponInput));
+    const auto update = Next<Update>(WeaponInputSite);
     if (!open)
     {
         update(controller, owner, input, action, hold);
@@ -856,7 +910,7 @@ void __fastcall PositionGrenade(BYTE* grenade, void*, const combat::Velocity* ta
         }
     }
     using Launch = void(__thiscall*)(BYTE*, const combat::Velocity*);
-    reinterpret_cast<Launch>(At(nativeLaunch))(grenade, target);
+    Next<Launch>(LaunchSite)(grenade, target);
 }
 
 void __cdecl AdjustVelocity(const BYTE* grenade, combat::Velocity* velocity)
@@ -904,118 +958,19 @@ __declspec(naked) void VelocityStore()
     }
 }
 
-constexpr BYTE velocityContext[]{0xF3, 0x0F, 0x11, 0x55, 0xE0, 0xF3, 0x0F, 0x11, 0x4D, 0xE4,
-    0xFF, 0xD2, 0xE9, 0x66, 0x02, 0x00, 0x00};
-constexpr BYTE aimModeStore[]{0x89, 0x86, 0x00, 0x03, 0x00, 0x00};
-constexpr BYTE typeStart[]{0x55, 0x8B, 0xEC, 0x53, 0x8B, 0x5D, 0x08};
-constexpr BYTE typeGetter[]{0x8B, 0x81, 0x24, 0x02, 0x00, 0x00, 0x8B, 0x00, 0xC3};
-constexpr BYTE inputContext[]{0x57, 0x56, 0x8B, 0xCB};
-constexpr BYTE prepareStart[]{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x54, 0x56, 0x8B, 0xF1};
-constexpr BYTE releaseStart[]{0x53, 0x8B, 0xDC, 0x83, 0xEC, 0x08, 0x83, 0xE4, 0xF0};
-constexpr BYTE setFrameStart[]{0x55, 0x8B, 0xEC, 0x53, 0x8B, 0xD9, 0x56, 0x8B, 0x75, 0x08};
-constexpr BYTE launchContext[]{0x8D, 0x85, 0x44, 0xFF, 0xFF, 0xFF, 0x50};
-constexpr BYTE throwCheckStart[]{0x53, 0x56, 0x8B, 0xD9, 0x33, 0xF6};
-constexpr BYTE aimCheckStart[]{0x56, 0x8B, 0xF1, 0x8D, 0x8E, 0xF0, 0x00, 0x00, 0x00};
-constexpr BYTE attackEnd[]{0xB8, 0x04, 0x00, 0x00, 0x00, 0x5E, 0x8B, 0xE5, 0x5D, 0xC2, 0x0C, 0x00};
-constexpr BYTE planeStart[]{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x14};
-constexpr BYTE mountExitCall[]{0x8B, 0x52, 0x54, 0x50, 0x8B, 0xCE, 0xFF, 0xD2};
-
-bool MountCompatible()
-{
-    constexpr BYTE transferStart[]{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x28, 0x53, 0x56, 0x8B, 0x75, 0x08};
-    constexpr BYTE finishStart[]{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1, 0x8B, 0x4D, 0x08};
-    return !std::memcmp(At(combat::mountExitSite + combat::mountExitLoad.size()), mountExitCall,
-            sizeof(mountExitCall)) &&
-        !std::memcmp(At(transferMountGun), transferStart, sizeof(transferStart)) &&
-        !std::memcmp(At(finishMountExit), finishStart, sizeof(finishStart)) &&
-        !std::memcmp(At(weaponTypeLookup), typeStart, sizeof(typeStart)) &&
-        Read<const BYTE*>(At(mountExitTable), 0x54) == At(finishMountExit) &&
-        Read<const BYTE*>(At(mountExitTable), 0x60) == At(transferMountGun);
-}
-
-bool TerrainCompatible()
-{
-    constexpr BYTE castStart[]{0x53, 0x8B, 0xDC, 0x83, 0xEC, 0x08, 0x83, 0xE4, 0xF0};
-    constexpr BYTE initStart[]{0x55, 0x8B, 0xEC, 0xF3, 0x0F, 0x10, 0x05};
-    constexpr BYTE filterStart[]{0x55, 0x8B, 0xEC, 0x80, 0x7D, 0x08, 0x00};
-    return !std::memcmp(At(rayCast), castStart, sizeof(castStart)) &&
-        !std::memcmp(At(initCollector), initStart, sizeof(initStart)) &&
-        !std::memcmp(At(filterCollector), filterStart, sizeof(filterStart));
-}
-
-bool FactionCompatible()
-{
-    constexpr BYTE vehicleStart[]{0x55, 0x8B, 0xEC, 0x83, 0xEC, 0x1C, 0x53, 0x56, 0x57};
-    constexpr BYTE hostileStart[]{0x55, 0x8B, 0xEC, 0x8B, 0x45, 0x08, 0x85, 0xC0, 0x7C, 0x29};
-    return !std::memcmp(At(actorVehicle), vehicleStart, sizeof(vehicleStart)) &&
-        !std::memcmp(At(isHostile), hostileStart, sizeof(hostileStart)) &&
-        Read<DWORD>(At(0xEBD538), 0) == 0x6CA31249;
-}
-
-bool AerialCompatible()
-{
-    constexpr BYTE axisStart[]{0x55, 0x8B, 0xEC, 0x81, 0x21, 0xFF, 0x0F, 0x00, 0xFF};
-    constexpr BYTE eventStart[]{0x55, 0x8B, 0xEC, 0x57, 0x8B, 0x39, 0x85, 0xFF};
-    constexpr BYTE controllerCall[]{0xE8, 0x07, 0xB5, 0x04, 0x00};
-    return (!fighterPursuit || (Read<const BYTE*>(At(airplaneTable), 0xC4) == At(0x725EA0) &&
-        Read<const BYTE*>(At(helicopterTable), 0xC4) == At(0x725EA0))) &&
-        !std::memcmp(At(planeUpdate + 0x14), controllerCall, sizeof(controllerCall)) &&
-        !std::memcmp(At(actionWrite), axisStart, sizeof(axisStart)) &&
-        !std::memcmp(At(dispatchEvent), eventStart, sizeof(eventStart)) &&
-        Read<const BYTE*>(At(planeControllerTable), 0x18) == At(planeUpdate);
-}
-
-bool OffhandCompatible()
-{
-    constexpr BYTE rightSlotStart[]{0x83, 0x79, 0x4C, 0x00, 0xB8, 0x05, 0x00, 0x00, 0x00};
-    constexpr BYTE leftSlotStart[]{0x33, 0xC0, 0x39, 0x41, 0x3C, 0x74, 0x06, 0x83, 0x79, 0x64, 0x04};
-    return !std::memcmp(At(activeGunSlot), rightSlotStart, sizeof(rightSlotStart)) &&
-        !std::memcmp(At(secondaryGunRef), leftSlotStart, sizeof(leftSlotStart)) &&
-        Read<const BYTE*>(At(actionNames), fireLeft * 4) == At(0xE46678) &&
-        Read<const BYTE*>(At(actionNames), fireRight * 4) == At(0xE461B4) &&
-        Read<const BYTE*>(At(actionNames), throwGrenade * 4) == At(0xE4C950);
-}
-
-bool KickCompatible()
-{
-    constexpr BYTE targetStart[]{0x55, 0x8B, 0xEC, 0x56, 0x8B, 0x75, 0x08, 0x57, 0x8B, 0x3E};
-    constexpr BYTE resolveStart[]{0x53, 0x56, 0x57, 0x8B, 0xF9, 0x8B, 0x77, 0x04};
-    constexpr BYTE meleeStart[]{0x53, 0x56, 0x8B, 0xD9, 0x33, 0xF6, 0x39, 0xB3, 0x6C, 0x04};
-    constexpr BYTE requestStart[]{0x55, 0x8B, 0xEC, 0x51, 0x56, 0x57, 0x8B, 0x7D, 0x0C};
-    constexpr BYTE stateStart[]{0x55, 0x8B, 0xEC, 0x56, 0x57, 0x8B, 0x7D, 0x08};
-    constexpr BYTE damageStart[]{0x55, 0x8B, 0xEC, 0x56, 0x8B, 0xF1, 0x80, 0x7E, 0x40, 0x00};
-    return !std::memcmp(At(attackSite + 5), attackEnd, sizeof(attackEnd)) &&
-        !std::memcmp(At(targetRecord), targetStart, sizeof(targetStart)) &&
-        !std::memcmp(At(resolveTarget), resolveStart, sizeof(resolveStart)) &&
-        !std::memcmp(At(canMelee), meleeStart, sizeof(meleeStart)) &&
-        !std::memcmp(At(requestAction), requestStart, sizeof(requestStart)) &&
-        !std::memcmp(At(readState), stateStart, sizeof(stateStart)) &&
-        !std::memcmp(At(damageCharacter), damageStart, sizeof(damageStart)) &&
-        !std::memcmp(At(aimBlocked), aimCheckStart, sizeof(aimCheckStart));
-}
-
 bool SetHooks(bool enable)
 {
-    jc2::Patch patches[]{
-        {inputSite, signatureGrenade ? reinterpret_cast<const void*>(&GrenadeInput) : nullptr, 0xE8, {0xE8}, 5},
-        {velocitySite, signatureGrenade ? reinterpret_cast<const void*>(&VelocityStore) : nullptr, 0xE8,
-            {0xF3, 0x0F, 0x11, 0x4D, 0xE4}, 5},
-        {launchSite, muzzleLaunch ? reinterpret_cast<const void*>(&PositionGrenade) : nullptr, 0xE8, {0xE8}, 5},
-        {attackSite, militaryKick ? reinterpret_cast<const void*>(&AttackTail) : nullptr, 0xE8, {0xE8}, 5},
-        {planeUpdate, aerialCombat ? reinterpret_cast<const void*>(&PlaneUpdate) : nullptr, 0xE9,
-            {planeStart[0], planeStart[1], planeStart[2], planeStart[3], planeStart[4], planeStart[5]}, 6},
-        {combat::mountExitSite, mountedDetach ? reinterpret_cast<const void*>(&MountedExit) : nullptr, 0xE9,
-            combat::mountExitLoad, combat::mountExitLoad.size()},
-        {weaponInputSite, leftHandFire ? reinterpret_cast<const void*>(&WeaponInput) : nullptr, 0xE8, {0xE8}, 5}
-    };
-    const DWORD relative = grenadeInput - inputSite - 5;
-    std::memcpy(patches[0].expected.data() + 1, &relative, sizeof(relative));
-    const DWORD releaseRelative = nativeLaunch - launchSite - 5;
-    std::memcpy(patches[2].expected.data() + 1, &releaseRelative, sizeof(releaseRelative));
-    const DWORD attackRelative = attackTail - attackSite - 5;
-    std::memcpy(patches[3].expected.data() + 1, &attackRelative, sizeof(attackRelative));
-    const DWORD weaponRelative = weaponInput - weaponInputSite - 5;
-    std::memcpy(patches[6].expected.data() + 1, &weaponRelative, sizeof(weaponRelative));
+    if (enable)
+    {
+        patches[InputSite].redirect = signatureGrenade ? reinterpret_cast<const void*>(&GrenadeInput) : nullptr;
+        patches[VelocitySite].redirect = signatureGrenade ? reinterpret_cast<const void*>(&VelocityStore) : nullptr;
+        patches[LaunchSite].redirect = muzzleLaunch ? reinterpret_cast<const void*>(&PositionGrenade) : nullptr;
+        patches[AttackSite].redirect = militaryKick ? reinterpret_cast<const void*>(&AttackTail) : nullptr;
+        patches[PlaneSite].redirect = aerialCombat ? reinterpret_cast<const void*>(&PlaneUpdate) : nullptr;
+        patches[MountExitSite].redirect = mountedDetach ? reinterpret_cast<const void*>(&MountedExit) : nullptr;
+        patches[WeaponInputSite].redirect = leftHandFire ? reinterpret_cast<const void*>(&WeaponInput) : nullptr;
+        ChainSites();
+    }
     jc2::HookTiming timing;
     return jc2::WriteGameplayPatches(game, patches, enable, timing);
 }
@@ -1052,44 +1007,22 @@ void Refresh()
     pluginLog.Write(line);
 }
 
-bool MuzzleCompatible()
-{
-    return !std::memcmp(At(prepareGrenade), prepareStart, sizeof(prepareStart)) &&
-        !std::memcmp(At(releaseGrenade), releaseStart, sizeof(releaseStart)) &&
-        !std::memcmp(At(setGrenadeFrame), setFrameStart, sizeof(setFrameStart)) &&
-        !std::memcmp(At(launchSite - sizeof(launchContext)), launchContext, sizeof(launchContext)) &&
-        !std::memcmp(At(canThrow), throwCheckStart, sizeof(throwCheckStart)) &&
-        !std::memcmp(At(aimBlocked), aimCheckStart, sizeof(aimCheckStart));
-}
-
-bool GrenadeCompatible()
-{
-    return !std::memcmp(At(velocitySite - 5), velocityContext, sizeof(velocityContext)) &&
-        !std::memcmp(At(0x82531D), aimModeStore, sizeof(aimModeStore)) &&
-        !std::memcmp(At(weaponTypeLookup), typeStart, sizeof(typeStart)) &&
-        !std::memcmp(At(0x76F9B0), typeGetter, sizeof(typeGetter)) &&
-        !std::memcmp(At(inputSite - 4), inputContext, sizeof(inputContext));
-}
-
-/// Sets the active features from the saved settings, dropping any whose stock code does not match.
+/// Sets the active features from the saved settings.
 void SelectFeatures()
 {
     const auto& wanted = settings;
-    const bool shared = (wanted.militaryKick || wanted.aerialCombat) && TerrainCompatible() && FactionCompatible();
     fighterPursuit = wanted.fighterPursuit;
-    const bool grenade = wanted.signatureGrenade && GrenadeCompatible();
+    const bool grenade = wanted.signatureGrenade;
     signatureGrenade = grenade;
     requireFineAim = wanted.requireFineAim;
-    offhandLaunch = grenade && wanted.offhand != combat::Offhand::Disabled && OffhandCompatible();
-    muzzleLaunch = grenade && wanted.muzzleLaunch && MuzzleCompatible();
-    if (offhandLaunch && !muzzleLaunch)
-        offhandLaunch = false;
+    offhandLaunch = grenade && wanted.offhand != combat::Offhand::Disabled;
+    muzzleLaunch = grenade && wanted.muzzleLaunch;
     dualOffhand = offhandLaunch && wanted.offhand >= combat::Offhand::DualWield;
     leftHandFire = offhandLaunch && wanted.offhand == combat::Offhand::LeftHandFire;
-    militaryKick = wanted.militaryKick && shared && KickCompatible();
+    militaryKick = wanted.militaryKick;
     runningKick = militaryKick && wanted.runningKick;
-    aerialCombat = wanted.aerialCombat && shared && AerialCompatible();
-    mountedDetach = wanted.mountedDetach && MountCompatible();
+    aerialCombat = wanted.aerialCombat;
+    mountedDetach = wanted.mountedDetach;
 
     const bool flags[]{signatureGrenade, muzzleLaunch, offhandLaunch, militaryKick, runningKick, aerialCombat,
         fighterPursuit, mountedDetach, dualOffhand, leftHandFire};
@@ -1104,20 +1037,12 @@ void SelectFeatures()
             dualOffhand ? "Installed Offhand Grenade Launch with dual wield." :
             offhandLaunch ? "Installed Offhand Grenade Launch." :
             muzzleLaunch ? "Installed Signature Grenade Launch." : "Installed Signature Grenade Throw.");
-    else if (wanted.signatureGrenade)
-        pluginLog.Write("Signature Grenade code does not match stock. Kept the stock grenade.");
     if (militaryKick)
         pluginLog.Write(runningKick ? "Installed running and standing kicks." : "Installed Military Kick Preview.");
-    else if (wanted.militaryKick)
-        pluginLog.Write("Military kick code does not match stock. Kept stock melee.");
     if (aerialCombat)
         pluginLog.Write(fighterPursuit ? "Installed extended fighter pursuit." : "Installed Armed Fighter Passes.");
-    else if (wanted.aerialCombat)
-        pluginLog.Write("Fighter code does not match stock. Kept stock fighters.");
     if (mountedDetach)
         pluginLog.Write("Installed Mounted Machine Gun Detach.");
-    else if (wanted.mountedDetach)
-        pluginLog.Write("Mounted gun code does not match stock. Kept stock mounted guns.");
 }
 
 bool AnyPatch()
@@ -1158,23 +1083,13 @@ bool Start()
 {
     if (!Install())
     {
-        pluginLog.Write("Combat hooks do not match stock code.");
+        pluginLog.Write("Could not write the combat hooks.");
         return false;
     }
     if (jc2::WatchGameplay("CutContentCombat::Gameplay", Suspend, Install, pluginLog.Enabled() ? pluginLog.Path() : nullptr))
         return true;
     Suspend();
     return false;
-}
-
-bool Supported()
-{
-    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(game);
-    if (!dos || dos->e_magic != IMAGE_DOS_SIGNATURE)
-        return false;
-    const auto* header = reinterpret_cast<const IMAGE_NT_HEADERS32*>(game + dos->e_lfanew);
-    return header->Signature == IMAGE_NT_SIGNATURE && header->FileHeader.Machine == IMAGE_FILE_MACHINE_I386 &&
-        header->FileHeader.TimeDateStamp == 0x4C1B5791 && header->OptionalHeader.SizeOfImage == 0x10D2000;
 }
 }
 
@@ -1191,12 +1106,8 @@ extern "C" __declspec(dllexport) void __cdecl InitializeASI()
     const auto ini = jc2::SettingsFile(root, "jc2.cut-content-combat", L"JC2CutContentCombat.ini");
     pluginLog.Begin((root / L"JC2CutContentCombat.log").c_str(), jc2::logging::Enabled(ini.c_str(), L"General"));
     game = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
-    const bool supported = Supported();
-    pluginLog.Write(supported ? "Cut Content Combat " MOD_VERSION " loaded." :
-        "Cut Content Combat " MOD_VERSION " unsupported executable.");
-    if (!supported)
-        return;
-    resumePlaneUpdate = At(planeUpdate + sizeof(planeStart));
-    resumeMountExit = At(combat::mountExitSite + combat::mountExitLoad.size() + sizeof(mountExitCall));
+    pluginLog.Write("Cut Content Combat " MOD_VERSION " loaded.");
+    resumePlaneUpdate = At(planeUpdate + planeStolen);
+    resumeMountExit = At(combat::mountExitSite + combat::mountExitLoad.size() + mountExitCallSize);
     jc2::QueueStartup("CutContentCombat::Install", Start, pluginLog.Enabled() ? pluginLog.Path() : nullptr);
 }
